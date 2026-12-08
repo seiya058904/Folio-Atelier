@@ -215,7 +215,7 @@ const ZH = {
   "Brass": "黄铜", "Iron": "黑铁", "Blackened iron": "黑铁", "Pocket and slipcase": "内袋与书匣",
   "A paper pocket inside the front board, and a case that keeps the book on the shelf. The book slides out of it when you open it.": "封面内侧的纸袋，以及在书架上收纳书本的书匣。翻开时，书会从书匣里滑出。",
   "Inside pocket": "内袋", "Slipcase": "书匣", "Slipcase colour": "书匣颜色", "When on, the walls and the light take their colours from the book in view.": "打开后，墙面和光线会采用眼前这本书的配色。",
-  "Lighting": "光线", "Studio": "工作室", "Morning": "清晨", "Golden hour": "黄昏金光", "Night": "夜晚台灯",
+  "Lighting": "光线", "Studio": "工作室", "Morning": "清晨", "Golden": "黄昏", "Golden hour": "黄昏金光", "Night": "夜晚台灯",
   "Format": "开本", "The size of the book and the thickness of its text block.": "书的尺寸和书芯的厚度。",
   "Trim size": "成品尺寸", "Pocket": "口袋本", "Fits a coat pocket": "能放进外套口袋", "Crown octavo": "小开本", "A slim novel": "轻薄的小说",
   "Standard": "标准", "A5-ish, the default": "接近 A5，默认", "Large": "大开本", "Royal octavo, a generous hardback": "皇家八开，宽大的精装",

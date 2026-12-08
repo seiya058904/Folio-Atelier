@@ -716,7 +716,7 @@ export function createLibraryUi({ store, engine, audio }) {
         label: "Lighting", value: engine.room.light,
         options: [
           { id: "studio", label: "Studio" }, { id: "morning", label: "Morning" },
-          { id: "golden", label: "Golden hour" }, { id: "night", label: "Night" }
+          { id: "golden", label: "Golden" }, { id: "night", label: "Night" }
         ],
         onChange: (value) => { engine.setRoom({ light: value }); saveRoom(); }
       }),

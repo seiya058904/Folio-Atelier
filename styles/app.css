@@ -3163,18 +3163,33 @@ p {
   }
 
   .browse-ui {
+    bottom: max(12px, env(safe-area-inset-bottom));
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px 10px;
+    gap: 8px 10px;
   }
 
   .selection {
     grid-column: 1 / -1;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
+  }
+
+  .counter {
+    padding-top: 6px;
   }
 
   .selection__title {
-    font-size: clamp(1.8rem, 8.5vw, 2.6rem);
+    font-size: clamp(1.55rem, 6.8vw, 2.2rem);
+  }
+
+  .selection__note {
+    margin-top: 4px;
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+
+  .selection__actions {
+    margin-top: 6px;
   }
 
   .browse-actions {
@@ -3201,7 +3216,7 @@ p {
   .index-nav__actions {
     flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 8px 12px;
+    gap: 6px 10px;
   }
 
   .index-nav__actions .pill-button {
