@@ -66,12 +66,13 @@ const DRAW = {
   },
 
   caret(ctx, cx, cy, size, alpha) {
+    ctx.lineCap = "square";
     ctx.beginPath();
     ctx.moveTo(cx - size * 0.9, cy + size * 0.6);
     ctx.lineTo(cx, cy - size * 0.65);
     ctx.lineTo(cx + size * 0.9, cy + size * 0.6);
     ctx.stroke();
-    ctx.globalAlpha = alpha * 0.43;
+    ctx.globalAlpha = alpha * 0.62;
     for (let row = -2; row <= 2; row += 1) {
       line(ctx, cx - size, cy + row * size * 0.28, cx + size, cy + row * size * 0.28);
     }
@@ -318,18 +319,29 @@ const DRAW = {
   },
 
   seal(ctx, cx, cy, size, alpha, options) {
-    const side = size * 1.56;
+    // Traditional hand-carved East Asian chop seal (朱文印) with slightly eased corners & double frame.
+    const side = size * 1.54;
     const weight = ctx.lineWidth;
-    ctx.lineWidth = weight * 2.2;
+    const x0 = cx - side / 2;
+    const y0 = cy - side / 2;
     ctx.lineJoin = "round";
-    ctx.strokeRect(cx - side / 2, cy - side / 2, side, side);
+    ctx.lineWidth = weight * 2.15;
+    ctx.beginPath();
+    ctx.roundRect(x0, y0, side, side, side * 0.045);
+    ctx.stroke();
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.lineWidth = Math.max(0.8, weight * 0.65);
+    ctx.beginPath();
+    ctx.roundRect(x0 + weight * 3.1, y0 + weight * 3.1, side - weight * 6.2, side - weight * 6.2, side * 0.025);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
     ctx.lineWidth = weight;
     const character = [...(options.text || "A").trim()][0] || "A";
-    ctx.font = `700 ${size * 1.12}px "Noto Serif SC", "Songti SC", "Cormorant Garamond", serif`;
+    ctx.font = `700 ${size * 1.04}px "Noto Serif SC", "Songti SC", "Cormorant Garamond", serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "alphabetic";
     const metrics = ctx.measureText(character);
-    const ascent = metrics.actualBoundingBoxAscent || size * 0.8;
+    const ascent = metrics.actualBoundingBoxAscent || size * 0.78;
     const descent = metrics.actualBoundingBoxDescent || 0;
     ctx.fillText(character.toUpperCase(), cx, cy + (ascent - descent) / 2);
   },
@@ -362,61 +374,151 @@ const DRAW = {
     });
   },
 
-  cloud(ctx, cx, cy, size) {
-    const r = size * 0.36;
+  cloud(ctx, cx, cy, size, alpha) {
+    // Flowing auspicious ruyi cloud (祥云) with double scroll head and trailing wisps.
+    const r = size * 0.34;
     ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.arc(cx - r * 0.5, cy - r * 0.2, r, Math.PI * 0.95, Math.PI * 2.55);
+    ctx.arc(cx - r * 0.45, cy - r * 0.16, r, Math.PI * 0.9, Math.PI * 2.48);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx - r * 0.42, cy - r * 0.1, r * 0.48, Math.PI * 1.2, Math.PI * 2.9);
+    ctx.arc(cx - r * 0.38, cy - r * 0.1, r * 0.5, Math.PI * 1.15, Math.PI * 2.8);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx + r * 0.95, cy + r * 0.15, r * 0.7, Math.PI * 1.08, Math.PI * 2.3);
+    ctx.arc(cx + r * 0.86, cy + r * 0.08, r * 0.66, Math.PI * 1.12, Math.PI * 2.28);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(cx - r * 1.5, cy - r * 0.1);
-    ctx.quadraticCurveTo(cx - r * 2.3, cy + r * 0.2, cx - r * 2.75, cy + r * 0.95);
-    ctx.lineTo(cx + r * 2.75, cy + r * 0.95);
+    ctx.moveTo(cx - r * 1.42, cy - r * 0.04);
+    ctx.bezierCurveTo(cx - r * 2.2, cy + r * 0.1, cx - r * 2.55, cy + r * 0.72, cx - r * 1.55, cy + r * 0.84);
+    ctx.bezierCurveTo(cx - r * 0.4, cy + r * 0.96, cx + r * 0.7, cy + r * 0.64, cx + r * 1.95, cy + r * 0.86);
+    ctx.quadraticCurveTo(cx + r * 2.5, cy + r * 0.96, cx + r * 2.75, cy + r * 0.66);
     ctx.stroke();
+    ctx.globalAlpha = alpha * 0.58;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.95, cy + r * 1.18);
+    ctx.bezierCurveTo(cx - r * 0.1, cy + r * 1.32, cx + r * 0.8, cy + r * 1.05, cx + r * 1.65, cy + r * 1.2);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
   },
 
   peaks(ctx, cx, cy, size, alpha) {
-    const path = (points) => {
-      ctx.beginPath();
-      points.forEach(([x, y], index) => {
-        if (index) ctx.lineTo(cx + x * size, cy + y * size);
-        else ctx.moveTo(cx + x * size, cy + y * size);
-      });
-      ctx.stroke();
-    };
+    // Layered East Asian ink-wash mountain ridges (远山) with mist breaks & rising moon.
+    ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    ctx.globalAlpha = alpha * 0.6;
-    path([[-1, 0.62], [-0.52, -0.2], [-0.18, 0.3]]);
-    path([[0.16, -0.36], [0.4, -0.5], [0.52, -0.3]]);
-    ctx.globalAlpha = alpha;
-    path([[-0.5, 0.62], [0.34, -0.82], [1, 0.62]]);
-    line(ctx, cx - size, cy + size * 0.62, cx + size, cy + size * 0.62);
+    // Distant ridge
+    ctx.globalAlpha = alpha * 0.45;
     ctx.beginPath();
-    ctx.arc(cx - size * 0.52, cy - size * 0.62, size * 0.17, 0, TAU);
+    ctx.moveTo(cx - size * 1.02, cy + size * 0.34);
+    ctx.bezierCurveTo(cx - size * 0.78, cy + size * 0.08, cx - size * 0.64, cy - size * 0.28, cx - size * 0.46, cy - size * 0.24);
+    ctx.bezierCurveTo(cx - size * 0.3, cy - size * 0.2, cx - size * 0.18, cy + size * 0.08, cx - size * 0.04, cy + size * 0.14);
     ctx.stroke();
+    // Main sweeping summit
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.moveTo(cx - size * 0.64, cy + size * 0.58);
+    ctx.bezierCurveTo(cx - size * 0.34, cy + size * 0.28, cx - size * 0.08, cy - size * 0.38, cx + size * 0.18, cy - size * 0.72);
+    ctx.bezierCurveTo(cx + size * 0.3, cy - size * 0.86, cx + size * 0.38, cy - size * 0.74, cx + size * 0.54, cy - size * 0.34);
+    ctx.bezierCurveTo(cx + size * 0.68, cy, cx + size * 0.84, cy + size * 0.36, cx + size * 1.04, cy + size * 0.58);
+    ctx.stroke();
+    // Subtle inner ridge crease descending from the summit
+    ctx.globalAlpha = alpha * 0.58;
+    ctx.beginPath();
+    ctx.moveTo(cx + size * 0.22, cy - size * 0.72);
+    ctx.bezierCurveTo(cx + size * 0.14, cy - size * 0.22, cx + size * 0.32, cy + size * 0.14, cx + size * 0.44, cy + size * 0.46);
+    ctx.stroke();
+    // Foreground foothill
+    ctx.globalAlpha = alpha * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(cx - size * 0.96, cy + size * 0.58);
+    ctx.bezierCurveTo(cx - size * 0.74, cy + size * 0.36, cx - size * 0.56, cy + size * 0.14, cx - size * 0.36, cy + size * 0.22);
+    ctx.bezierCurveTo(cx - size * 0.16, cy + size * 0.3, cx + size * 0.04, cy + size * 0.48, cx + size * 0.22, cy + size * 0.58);
+    ctx.stroke();
+    // Drifting valley mist lines
+    ctx.globalAlpha = alpha * 0.52;
+    line(ctx, cx - size * 0.92, cy + size * 0.68, cx + size * 0.18, cy + size * 0.68);
+    line(ctx, cx - size * 0.22, cy + size * 0.8, cx + size * 0.95, cy + size * 0.8);
+    // Moon disc hanging calmly above the distant slope
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.beginPath();
+    ctx.arc(cx - size * 0.56, cy - size * 0.58, size * 0.15, 0, TAU);
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
   },
 
   bamboo(ctx, cx, cy, size, alpha) {
-    const stalk = (x, top, bottom, joints, width) => {
-      const step = (bottom - top) / joints;
-      for (let joint = 0; joint < joints; joint += 1) {
-        const y0 = cy + (top + joint * step) * size + size * 0.025;
-        const y1 = cy + (top + (joint + 1) * step) * size - size * 0.025;
-        ctx.strokeRect(cx + x * size - width / 2, y0, width, y1 - y0);
+    // Calligraphic bamboo stalks with gently curving tapered internodes, flared nodes, twigs & swept leaves.
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    const baseLW = ctx.lineWidth;
+    const stalk = (pts, halfW, opacity) => {
+      ctx.globalAlpha = alpha * opacity;
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        const [x0, y0] = pts[i];
+        const [x1, y1] = pts[i + 1];
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / len) * halfW;
+        const ny = (dx / len) * halfW;
+        // Inset slightly at joints for authentic bamboo septum breathing space
+        const tx = (dx / len) * size * 0.022;
+        const ty = (dy / len) * size * 0.022;
+        const ax = x0 + tx, ay = y0 + ty;
+        const bx = x1 - tx, by = y1 - ty;
+        const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+        ctx.lineWidth = baseLW;
+        ctx.beginPath();
+        ctx.moveTo(ax + nx * 1.12, ay + ny * 1.12);
+        ctx.quadraticCurveTo(mx + nx * 0.86, my + ny * 0.86, bx + nx * 1.06, by + ny * 1.06);
+        ctx.moveTo(ax - nx * 1.12, ay - ny * 1.12);
+        ctx.quadraticCurveTo(mx - nx * 0.86, my - ny * 0.86, bx - nx * 1.06, by - ny * 1.06);
+        ctx.stroke();
+        // Flared bamboo node lip
+        if (i > 0) {
+          ctx.lineWidth = baseLW * 1.18;
+          ctx.beginPath();
+          ctx.moveTo(x0 - nx * 1.32, y0 - ny * 1.32);
+          ctx.quadraticCurveTo(x0, y0 + size * 0.014, x0 + nx * 1.32, y0 + ny * 1.32);
+          ctx.stroke();
+        }
       }
     };
-    stalk(-0.22, -1, 1, 4, size * 0.15);
-    ctx.globalAlpha = alpha * 0.7;
-    stalk(0.2, -0.56, 1, 3, size * 0.1);
+    const blade = (x, y, length, width, angle, curve = 0.16) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(length * 0.42, -width - length * curve * 0.25, length, -length * curve);
+      ctx.quadraticCurveTo(length * 0.48, width - length * curve * 0.3, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    };
+    const p = (u, v) => [cx + u * size, cy + v * size];
+    // Primary leaning culm
+    stalk([p(-0.26, 0.98), p(-0.23, 0.46), p(-0.18, -0.04), p(-0.12, -0.52), p(-0.06, -0.98)], size * 0.058, 1);
+    // Secondary slender companion culm
+    stalk([p(0.18, 0.98), p(0.21, 0.48), p(0.26, 0.0), p(0.32, -0.46)], size * 0.038, 0.72);
+    // Fine branching twigs
+    ctx.lineWidth = baseLW * 0.7;
+    ctx.globalAlpha = alpha * 0.85;
+    line(ctx, ...p(-0.12, -0.52), ...p(0.08, -0.74));
+    line(ctx, ...p(-0.18, -0.04), ...p(-0.42, -0.26));
+    line(ctx, ...p(0.26, 0.0), ...p(0.46, -0.18));
+    // Swept bamboo leaf clusters (个 / 介 brush rhythm)
     ctx.globalAlpha = alpha;
-    [[-0.14, -0.5, -0.5], [-0.14, -0.5, -0.05], [-0.14, 0, -0.42], [0.26, -0.04, -0.6], [0.26, -0.04, -0.12]]
-      .forEach(([x, y, angle]) => leaf(ctx, cx + x * size, cy + y * size, size * 0.62, size * 0.085, angle));
+    blade(...p(0.02, -0.68), size * 0.56, size * 0.068, -0.55, 0.14);
+    blade(...p(0.02, -0.68), size * 0.48, size * 0.06, -0.14, 0.18);
+    blade(...p(0.06, -0.72), size * 0.42, size * 0.052, -0.98, 0.1);
+    blade(...p(-0.32, -0.18), size * 0.52, size * 0.064, Math.PI + 0.58, -0.14);
+    blade(...p(-0.34, -0.2), size * 0.44, size * 0.054, Math.PI + 0.18, -0.16);
+    ctx.globalAlpha = alpha * 0.84;
+    blade(...p(0.38, -0.12), size * 0.5, size * 0.06, -0.46, 0.15);
+    blade(...p(0.42, -0.16), size * 0.42, size * 0.052, 0.05, 0.2);
+    blade(...p(-0.15, 0.16), size * 0.4, size * 0.05, 0.24, 0.18);
+    ctx.lineWidth = baseLW;
+    ctx.globalAlpha = alpha;
   },
 
   crescent(ctx, cx, cy, size, alpha) {
@@ -450,17 +552,59 @@ const DRAW = {
   },
 
   tree(ctx, cx, cy, size, alpha) {
+    // Botanical cedar / heritage woodcut tree: flared root trunk, layered organic boughs & delicate canopy arcs.
     ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    const baseLW = ctx.lineWidth;
+    // Tapered trunk with grounded root flare
     ctx.beginPath();
-    ctx.arc(cx, cy - size * 0.3, size * 0.7, 0, TAU);
+    ctx.moveTo(cx - size * 0.18, cy + size * 0.94);
+    ctx.quadraticCurveTo(cx - size * 0.06, cy + size * 0.64, cx - size * 0.035, cy + size * 0.08);
+    ctx.lineTo(cx, cy - size * 0.86);
+    ctx.lineTo(cx + size * 0.035, cy + size * 0.08);
+    ctx.quadraticCurveTo(cx + size * 0.06, cy + size * 0.64, cx + size * 0.18, cy + size * 0.94);
     ctx.stroke();
-    line(ctx, cx, cy + size, cx, cy - size * 0.62);
-    [[0.34, -0.1, 0.5], [0.08, -0.38, 0.34], [-0.16, 0.08, 0.42], [-0.34, -0.22, 0.3]].forEach(([from, to, reach], index) => {
-      const side = index % 2 === 0 ? 1 : -1;
-      line(ctx, cx, cy + from * size, cx + side * reach * size, cy + to * size - reach * size * 0.5);
+    // Tiered sweeping conifer / cedar boughs
+    const tiers = [
+      { y: -0.66, reach: 0.24, drop: 0.08, arch: 0.07 },
+      { y: -0.42, reach: 0.44, drop: 0.11, arch: 0.09 },
+      { y: -0.16, reach: 0.66, drop: 0.12, arch: 0.11 },
+      { y: 0.12, reach: 0.82, drop: 0.1, arch: 0.12 },
+      { y: 0.4, reach: 0.64, drop: 0.06, arch: 0.1 }
+    ];
+    tiers.forEach((tier, idx) => {
+      const ty = cy + tier.y * size;
+      [-1, 1].forEach((side) => {
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = baseLW;
+        ctx.beginPath();
+        ctx.moveTo(cx, ty);
+        ctx.bezierCurveTo(
+          cx + side * size * tier.reach * 0.36, ty - size * tier.arch * 0.4,
+          cx + side * size * tier.reach * 0.72, ty + size * tier.drop,
+          cx + side * size * tier.reach, ty + size * (tier.drop - 0.04)
+        );
+        ctx.stroke();
+        // Delicate needle/leaf crown tufts above each bough
+        ctx.globalAlpha = alpha * 0.7;
+        ctx.lineWidth = baseLW * 0.78;
+        const bx = cx + side * size * tier.reach * 0.62;
+        const by = ty + size * tier.drop * 0.45;
+        ctx.beginPath();
+        ctx.arc(bx, by, size * (0.1 + idx * 0.012), side > 0 ? Math.PI * 1.08 : Math.PI * 1.15, side > 0 ? Math.PI * 1.92 : Math.PI * 1.95);
+        ctx.stroke();
+        leaf(ctx, cx + side * size * tier.reach * 0.42, ty + size * 0.01, size * 0.18, size * 0.048, side > 0 ? -0.35 : Math.PI + 0.35);
+      });
     });
-    ctx.globalAlpha = alpha * 0.6;
-    line(ctx, cx - size * 0.6, cy + size, cx + size * 0.6, cy + size);
+    // Crown tip sprig
+    ctx.globalAlpha = alpha;
+    leaf(ctx, cx, cy - size * 0.86, size * 0.14, size * 0.04, -Math.PI * 0.5);
+    // Quiet earth horizon rule
+    ctx.globalAlpha = alpha * 0.58;
+    ctx.lineWidth = baseLW * 0.85;
+    line(ctx, cx - size * 0.66, cy + size * 0.94, cx + size * 0.66, cy + size * 0.94);
+    ctx.lineWidth = baseLW;
+    ctx.globalAlpha = alpha;
   },
 
   feather(ctx, cx, cy, size, alpha) {
@@ -754,84 +898,139 @@ const DRAW = {
   },
 
   moth(ctx, cx, cy, size, alpha) {
-    // Nocturnal luna moth with symmetrical forewings, hindwing tails and eyespots.
+    // Copperplate-inspired luna moth: sculpted forewings, trailing hindwing tails, fine venation & feathered antennae.
+    const baseLW = ctx.lineWidth;
     ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     [-1, 1].forEach((side) => {
       ctx.globalAlpha = alpha;
-      // Forewing
+      ctx.lineWidth = baseLW;
+      // Forewing silhouette
       ctx.beginPath();
-      ctx.moveTo(cx + side * size * 0.06, cy - size * 0.22);
-      ctx.bezierCurveTo(cx + side * size * 0.56, cy - size * 0.78, cx + side * size * 1.05, cy - size * 0.42, cx + side * size * 0.88, cy + size * 0.02);
-      ctx.bezierCurveTo(cx + side * size * 0.72, cy + size * 0.24, cx + side * size * 0.3, cy + size * 0.16, cx + side * size * 0.06, cy + size * 0.08);
+      ctx.moveTo(cx + side * size * 0.06, cy - size * 0.24);
+      ctx.bezierCurveTo(cx + side * size * 0.54, cy - size * 0.8, cx + side * size * 1.06, cy - size * 0.44, cx + side * size * 0.9, cy + size * 0.02);
+      ctx.bezierCurveTo(cx + side * size * 0.74, cy + size * 0.24, cx + side * size * 0.3, cy + size * 0.16, cx + side * size * 0.06, cy + size * 0.08);
       ctx.stroke();
-      // Hindwing + swallowtail
+      // Hindwing + sweeping swallowtail
       ctx.beginPath();
       ctx.moveTo(cx + side * size * 0.06, cy + size * 0.08);
       ctx.bezierCurveTo(cx + side * size * 0.64, cy + size * 0.14, cx + side * size * 0.68, cy + size * 0.66, cx + side * size * 0.34, cy + size * 0.68);
-      ctx.quadraticCurveTo(cx + side * size * 0.28, cy + size * 0.94, cx + side * size * 0.2, cy + size * 0.96);
+      ctx.quadraticCurveTo(cx + side * size * 0.28, cy + size * 0.96, cx + side * size * 0.2, cy + size * 0.98);
       ctx.quadraticCurveTo(cx + side * size * 0.18, cy + size * 0.62, cx + side * size * 0.05, cy + size * 0.44);
       ctx.stroke();
-      // Eyespots & veins
-      ctx.globalAlpha = alpha * 0.65;
+      // Delicate botanical wing venation & scalloped inner margin
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.lineWidth = baseLW * 0.65;
       ctx.beginPath();
-      ctx.arc(cx + side * size * 0.52, cy - size * 0.16, size * 0.11, 0, TAU);
+      ctx.moveTo(cx + side * size * 0.1, cy - size * 0.14);
+      ctx.quadraticCurveTo(cx + side * size * 0.46, cy - size * 0.42, cx + side * size * 0.82, cy - size * 0.32);
+      ctx.moveTo(cx + side * size * 0.1, cy - size * 0.04);
+      ctx.quadraticCurveTo(cx + side * size * 0.44, cy - size * 0.04, cx + side * size * 0.76, cy + size * 0.04);
+      ctx.moveTo(cx + side * size * 0.09, cy + size * 0.18);
+      ctx.quadraticCurveTo(cx + side * size * 0.32, cy + size * 0.34, cx + side * size * 0.44, cy + size * 0.56);
+      ctx.stroke();
+      // Eyespots (ocelli) with crescent pupil
+      ctx.globalAlpha = alpha * 0.78;
+      ctx.lineWidth = baseLW * 0.85;
+      ctx.beginPath();
+      ctx.arc(cx + side * size * 0.52, cy - size * 0.17, size * 0.115, 0, TAU);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(cx + side * size * 0.52, cy - size * 0.16, size * 0.04, 0, TAU);
+      ctx.arc(cx + side * size * 0.52, cy - size * 0.17, size * 0.042, 0, TAU);
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(cx + side * size * 0.34, cy + size * 0.42, size * 0.065, 0, TAU);
+      ctx.arc(cx + side * size * 0.34, cy + size * 0.41, size * 0.064, 0, TAU);
       ctx.stroke();
-      // Feathered antenna
+      // Feathered antenna with fine pectinate barbs
       ctx.globalAlpha = alpha;
+      ctx.lineWidth = baseLW * 0.85;
       ctx.beginPath();
       ctx.moveTo(cx + side * size * 0.05, cy - size * 0.38);
-      ctx.quadraticCurveTo(cx + side * size * 0.22, cy - size * 0.72, cx + side * size * 0.36, cy - size * 0.74);
+      ctx.quadraticCurveTo(cx + side * size * 0.2, cy - size * 0.72, cx + side * size * 0.37, cy - size * 0.75);
       ctx.stroke();
+      ctx.globalAlpha = alpha * 0.55;
+      ctx.lineWidth = baseLW * 0.55;
+      for (let b = 1; b <= 4; b += 1) {
+        const t = b / 5;
+        const ax = cx + side * size * (0.05 + t * 0.28);
+        const ay = cy - size * (0.38 + Math.sin(t * Math.PI * 0.65) * 0.36);
+        line(ctx, ax, ay, ax - side * size * 0.05, ay - size * 0.06);
+      }
     });
-    // Thorax & abdomen
+    // Segmented thorax & abdomen
+    ctx.globalAlpha = alpha;
+    ctx.lineWidth = baseLW;
     ctx.beginPath();
-    ctx.ellipse(cx, cy + size * 0.08, size * 0.075, size * 0.44, 0, 0, TAU);
+    ctx.ellipse(cx, cy + size * 0.08, size * 0.072, size * 0.44, 0, 0, TAU);
     ctx.stroke();
+    ctx.globalAlpha = alpha * 0.52;
+    ctx.lineWidth = baseLW * 0.65;
+    [-0.06, 0.08, 0.22, 0.34].forEach((row) => {
+      line(ctx, cx - size * 0.055, cy + size * row, cx + size * 0.055, cy + size * row);
+    });
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
-    ctx.arc(cx, cy - size * 0.36, size * 0.065, 0, TAU);
+    ctx.arc(cx, cy - size * 0.36, size * 0.062, 0, TAU);
     ctx.fill();
+    ctx.lineWidth = baseLW;
   },
 
   plum(ctx, cx, cy, size, alpha) {
-    // Classic winter plum branch with angular twigs and five-petal blossoms.
+    // Calligraphic winter plum bough (寒梅) with gnarled ink curves, layered 5-petal blossoms & stamens.
+    const baseLW = ctx.lineWidth;
     ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = baseLW * 1.25;
     ctx.beginPath();
-    ctx.moveTo(cx - size * 0.85, cy + size * 0.72);
-    ctx.lineTo(cx - size * 0.22, cy + size * 0.16);
-    ctx.lineTo(cx + size * 0.14, cy + size * 0.24);
-    ctx.lineTo(cx + size * 0.78, cy - size * 0.54);
+    ctx.moveTo(cx - size * 0.88, cy + size * 0.76);
+    ctx.bezierCurveTo(cx - size * 0.54, cy + size * 0.52, cx - size * 0.36, cy + size * 0.24, cx - size * 0.16, cy + size * 0.18);
+    ctx.bezierCurveTo(cx + size * 0.06, cy + size * 0.12, cx + size * 0.26, cy + size * 0.28, cx + size * 0.42, cy + size * 0.04);
+    ctx.bezierCurveTo(cx + size * 0.54, cy - size * 0.14, cx + size * 0.68, cy - size * 0.36, cx + size * 0.84, cy - size * 0.62);
     ctx.stroke();
-    line(ctx, cx - size * 0.22, cy + size * 0.16, cx - size * 0.46, cy - size * 0.56);
-    line(ctx, cx + size * 0.14, cy + size * 0.24, cx + size * 0.62, cy + size * 0.48);
-    const blossom = (bx, by, r, filled = false) => {
+    // Graceful secondary twigs
+    ctx.lineWidth = baseLW * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(cx - size * 0.2, cy + size * 0.2);
+    ctx.quadraticCurveTo(cx - size * 0.32, cy - size * 0.22, cx - size * 0.48, cy - size * 0.62);
+    ctx.moveTo(cx + size * 0.14, cy + size * 0.2);
+    ctx.quadraticCurveTo(cx + size * 0.46, cy + size * 0.32, cx + size * 0.7, cy + size * 0.46);
+    ctx.moveTo(cx + size * 0.4, cy + size * 0.06);
+    ctx.quadraticCurveTo(cx + size * 0.22, cy - size * 0.22, cx + size * 0.18, cy - size * 0.48);
+    ctx.stroke();
+    const blossom = (bx, by, r, rot = 0) => {
+      ctx.lineWidth = baseLW * 0.82;
       for (let p = 0; p < 5; p += 1) {
-        const a = (p / 5) * TAU - Math.PI / 2;
+        const a = (p / 5) * TAU - Math.PI / 2 + rot;
         ctx.beginPath();
-        ctx.arc(bx + Math.cos(a) * r * 0.58, by + Math.sin(a) * r * 0.58, r * 0.42, 0, TAU);
-        if (filled) ctx.fill();
-        else ctx.stroke();
+        ctx.arc(bx + Math.cos(a) * r * 0.56, by + Math.sin(a) * r * 0.56, r * 0.44, 0, TAU);
+        ctx.stroke();
+      }
+      // Fine radiating stamens
+      ctx.lineWidth = baseLW * 0.55;
+      for (let s = 0; s < 5; s += 1) {
+        const a = (s / 5) * TAU + rot;
+        line(ctx, bx, by, bx + Math.cos(a) * r * 0.42, by + Math.sin(a) * r * 0.42);
+        ctx.beginPath();
+        ctx.arc(bx + Math.cos(a) * r * 0.44, by + Math.sin(a) * r * 0.44, r * 0.065, 0, TAU);
+        ctx.fill();
       }
       ctx.beginPath();
-      ctx.arc(bx, by, r * 0.18, 0, TAU);
+      ctx.arc(bx, by, r * 0.12, 0, TAU);
       ctx.fill();
     };
     ctx.globalAlpha = alpha;
-    blossom(cx + size * 0.46, cy - size * 0.18, size * 0.24, false);
-    blossom(cx - size * 0.42, cy - size * 0.48, size * 0.2, false);
-    blossom(cx - size * 0.12, cy + size * 0.12, size * 0.15, false);
-    ctx.globalAlpha = alpha * 0.78;
-    // Buds
-    [[0.78, -0.54], [0.64, 0.48], [-0.56, -0.2], [0.22, -0.34]].forEach(([dx, dy]) => {
+    blossom(cx + size * 0.48, cy - size * 0.14, size * 0.25, 0.18);
+    blossom(cx - size * 0.42, cy - size * 0.46, size * 0.2, -0.25);
+    blossom(cx - size * 0.08, cy + size * 0.14, size * 0.16, 0.42);
+    ctx.globalAlpha = alpha * 0.8;
+    // Tender plum buds along twig tips
+    [[0.84, -0.62, 0.055], [0.7, 0.46, 0.052], [-0.52, -0.22, 0.048], [0.18, -0.48, 0.05], [0.64, -0.36, 0.044]].forEach(([dx, dy, rad]) => {
       ctx.beginPath();
-      ctx.arc(cx + dx * size, cy + dy * size, size * 0.055, 0, TAU);
+      ctx.arc(cx + dx * size, cy + dy * size, size * rad, 0, TAU);
       ctx.fill();
     });
+    ctx.lineWidth = baseLW;
+    ctx.globalAlpha = alpha;
   },
 
   swallow(ctx, cx, cy, size, alpha) {

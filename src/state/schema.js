@@ -283,6 +283,34 @@ function buildSpine(preset, color) {
 function buildBack(preset, color) {
   const ink = contrastInk(color);
   const spec = preset.back || {};
+  const texts = [
+    {
+      id: "back-blurb", source: "custom", text: "", show: true,
+      font: "cormorant", size: 30, weight: 500, italic: false, tracking: 0, upper: false,
+      align: "left", x: 0.09, y: 0.745, anchor: "bottom", width: 0.74, lineHeight: 1.3, finish: "foil", color: ink
+    },
+    {
+      id: "back-title", source: "title", text: "", show: !preset.blank,
+      font: "cormorant", size: 56, weight: 500, italic: false, tracking: 0, upper: false,
+      align: "left", x: 0.09, y: 0.83, width: 0.8, lineHeight: 1.05, finish: "foil", color: ink
+    },
+    {
+      id: "back-author", source: "author", text: "", show: !preset.blank,
+      font: "inter", size: 15, weight: 500, italic: false, tracking: 0.2, upper: true,
+      align: "left", x: 0.092, y: 0.875, width: 0.8, lineHeight: 1.2, finish: "foil", color: ink
+    },
+    {
+      id: "back-imprint", source: "custom", text: "Folio Atelier", show: !preset.blank,
+      font: "inter", size: 14, weight: 500, italic: false, tracking: 0.22, upper: true,
+      align: "right", x: 0.91, y: 0.938, width: 0.6, lineHeight: 1.2, finish: "foil", color: ink
+    }
+  ];
+  if (spec.texts) {
+    texts.forEach((layer) => {
+      if (spec.texts["*"]) Object.assign(layer, spec.texts["*"]);
+      if (spec.texts[layer.id]) Object.assign(layer, spec.texts[layer.id]);
+    });
+  }
   return {
     border: { style: "none", inset: 0.055, finish: "foil", color: ink, ...(spec.border || {}) },
     badge: { style: "none", code: "978-0-486-28473-6", price: "", ...(spec.badge || {}) },
@@ -291,28 +319,7 @@ function buildBack(preset, color) {
       finish: "foil", color: ink, opacity: 0.9,
       ...(spec.motif || {})
     },
-    texts: [
-      {
-        id: "back-blurb", source: "custom", text: "", show: true,
-        font: "cormorant", size: 30, weight: 500, italic: false, tracking: 0, upper: false,
-        align: "left", x: 0.09, y: 0.745, anchor: "bottom", width: 0.74, lineHeight: 1.3, finish: "foil", color: ink
-      },
-      {
-        id: "back-title", source: "title", text: "", show: !preset.blank,
-        font: "cormorant", size: 56, weight: 500, italic: false, tracking: 0, upper: false,
-        align: "left", x: 0.09, y: 0.83, width: 0.8, lineHeight: 1.05, finish: "foil", color: ink
-      },
-      {
-        id: "back-author", source: "author", text: "", show: !preset.blank,
-        font: "inter", size: 15, weight: 500, italic: false, tracking: 0.2, upper: true,
-        align: "left", x: 0.092, y: 0.875, width: 0.8, lineHeight: 1.2, finish: "foil", color: ink
-      },
-      {
-        id: "back-imprint", source: "custom", text: "Folio Atelier", show: !preset.blank,
-        font: "inter", size: 14, weight: 500, italic: false, tracking: 0.22, upper: true,
-        align: "right", x: 0.91, y: 0.938, width: 0.6, lineHeight: 1.2, finish: "foil", color: ink
-      }
-    ]
+    texts
   };
 }
 
@@ -389,6 +396,7 @@ function buildInterior(preset = null, existingLabels = null) {
   };
   if (preset?.interior) {
     Object.assign(base, preset.interior);
+    if (base.ink === "navy") base.ink = "blue";
     // Keep Chinese serif readable when the book's interior language is Chinese,
     // unless the preset explicitly chose a CJK face.
     if (lang === "zh") {
@@ -575,6 +583,7 @@ export function normalizeBook(value) {
   if (!value.pattern) book.pattern.key = "none";
   // Books made before these options existed keep the look they had.
   book.interior = { ...base.interior, labels: "en", ...(value.interior || {}) };
+  if (book.interior.ink === "navy") book.interior.ink = "blue";
   const stored = value.details || {};
   book.details = {
     edge: { ...base.details.edge, ...(stored.edge || {}) },

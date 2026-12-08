@@ -17,7 +17,8 @@ import {
   paintFront,
   paintSpine,
   setFastGrain,
-  spineBandPositions
+  spineBandPositions,
+  spineLabelHalf
 } from "../textures/faces.js";
 import { drawMotif, hasMotif } from "../textures/motifs.js";
 import { createPaintTexture, snapshotTarget, snapshotTexture } from "../textures/gl.js";
@@ -2101,7 +2102,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       const bandPositions = spineBandPositions(spec.spine.style);
       const spineTitle = spec.spine.texts?.find((layer) => layer.id === "spine-title");
       const labelled = Boolean(spec.spine.label?.show && spineTitle);
-      const labelHalf = labelled ? (spineTitle.orient === "horizontal" ? 0.085 : 0.2) : 0;
+      const labelHalf = spineLabelHalf(spec.spine, spineTitle);
       const labelMin = labelled ? spineTitle.y - labelHalf - 0.022 : -1;
       const labelMax = labelled ? spineTitle.y + labelHalf + 0.022 : -1;
       spineBandMeshes.forEach((cord, idx) => {

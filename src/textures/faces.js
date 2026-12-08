@@ -9,7 +9,7 @@
 import { fontString, fontToken } from "../data/fonts.js";
 import { getImage } from "../state/images.js";
 import { layerText } from "../state/schema.js";
-import { hashSeed, hexToRgb, mixHex, rgba, seededRandom } from "../util.js";
+import { hashSeed, hexToRgb, luminance, mixHex, rgba, seededRandom } from "../util.js";
 import { drawMotif, hasMotif } from "./motifs.js";
 import { hasPattern, patternMask, stampPattern } from "./patterns.js";
 import { paintMaterialBase, prefetchGrain } from "./surface.js";
@@ -257,12 +257,14 @@ function stampFinish(layers, mask, width, height, element, opacity) {
   if (finish === "foil") {
     stampPattern(layers.foil, mask, width, height, leafInk(element), opacity);
   } else if (finish === "blind") {
-    stampPattern(layers.base, mask, width, height, "rgb(255,255,255)", 0.13 * opacity, 1.3, 1.5);
-    stampPattern(layers.base, mask, width, height, "rgb(0,0,0)", 0.34 * opacity);
+    stampPattern(layers.base, mask, width, height, "rgb(255,255,255)", 0.08 * opacity, 1.2, 1.3);
+    stampPattern(layers.base, mask, width, height, "rgb(0,0,0)", 0.27 * opacity);
   } else {
     stampPattern(layers.base, mask, width, height, color, opacity);
   }
-  if (layers.relief && finish !== "ink") stampPattern(layers.relief, mask, width, height, layers.tone, opacity);
+  if (layers.relief && finish !== "ink") {
+    stampPattern(layers.relief, mask, width, height, layers.tone, finish === "blind" ? opacity * 0.58 : opacity);
+  }
 }
 
 function paintBoard(layers, target, book, face, width, height) {
@@ -691,33 +693,61 @@ function drawBorder(ctx, color, style, inset, width, height) {
   ctx.restore();
 }
 
-/** The pasted paper label used by the "Label" layout. */
+/** The pasted paper label used by the "Label" and "Title slip" layouts. */
 function drawPanel(layers, border, width, height) {
-  // "slip" is the tall title slip of a thread-bound book, pasted near the hinge.
+  // "slip" is the tall title slip of a thread-bound book, pasted clear of the stab stitch.
   const slip = border.style === "slip";
-  const x = width * (slip ? 0.105 : 0.15);
+  const x = width * (slip ? 0.128 : 0.15);
   const y = height * (slip ? 0.075 : 0.155);
-  const w = width * (slip ? 0.2 : 0.7);
+  const w = width * (slip ? 0.19 : 0.7);
   const h = height * (slip ? 0.51 : 0.3);
   if (border.finish === "ink") {
     const ctx = layers.base;
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.28)";
-    ctx.shadowBlur = 10;
-    ctx.shadowOffsetY = 3;
+    ctx.shadowColor = "rgba(0,0,0,0.32)";
+    ctx.shadowBlur = 11;
+    ctx.shadowOffsetY = 3.2;
     ctx.fillStyle = border.color;
     ctx.fillRect(x, y, w, h);
     ctx.restore();
+    // Subtle laid-paper grain & warm rag-paper surface shading inside the pasted slip.
     ctx.save();
-    ctx.strokeStyle = rgba("#1c1712", 0.55);
-    const gap = slip ? 8 : 13;
+    ctx.beginPath();
+    ctx.rect(x, y, w, h);
+    ctx.clip();
+    const wash = ctx.createLinearGradient(x, y, x + w, y + h);
+    wash.addColorStop(0, "rgba(255,255,255,0.16)");
+    wash.addColorStop(0.55, "rgba(255,255,255,0)");
+    wash.addColorStop(1, "rgba(68,52,32,0.08)");
+    ctx.fillStyle = wash;
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "rgba(80,62,40,0.045)";
+    for (let ly = y + 3; ly < y + h; ly += 5) ctx.fillRect(x, ly, w, 0.9);
+    // Faint paper bevel highlight along top/left lip
+    ctx.strokeStyle = "rgba(255,255,255,0.32)";
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(x + 0.7, y + 0.7, w - 1.4, h - 1.4);
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = rgba("#1c1712", 0.56);
+    const gap = slip ? 7.5 : 13;
     ctx.lineWidth = 1.6;
     ctx.strokeRect(x + gap, y + gap, w - gap * 2, h - gap * 2);
     if (!slip) {
       ctx.lineWidth = 0.8;
       ctx.strokeRect(x + 19, y + 19, w - 38, h - 38);
+    } else {
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(x + gap + 4.5, y + gap + 4.5, w - (gap + 4.5) * 2, h - (gap + 4.5) * 2);
     }
     ctx.restore();
+    if (layers.relief) {
+      const relief = layers.relief;
+      relief.save();
+      relief.fillStyle = "#989898";
+      relief.fillRect(x, y, w, h);
+      relief.restore();
+    }
   } else {
     withFinish(layers, border, (ctx, color) => {
       ctx.save();
@@ -772,7 +802,7 @@ function drawVerticalText(ctx, text, layer, cx, cy, room, maxSize) {
   ctx.fillText(text, (layer.tracking || 0) * size * 0.5, size * 0.04);
 }
 
-function drawTextLayer(layers, book, layer, width, height) {
+function drawTextLayer(layers, book, layer, width, height, maxWidthOverride = null) {
   if (!layer.show) return;
   const text = layerText(book, layer).trim();
   if (!text) return;
@@ -785,7 +815,7 @@ function drawTextLayer(layers, book, layer, width, height) {
     });
     return;
   }
-  const maxWidth = (layer.width || 0.8) * width;
+  const maxWidth = (maxWidthOverride ?? (layer.width || 0.8)) * width;
   const isDisplay = layer.size >= 44;
 
   withFinish(layers, layer, (ctx, color) => {
@@ -1214,8 +1244,11 @@ function drawBackBadge(layers, book, width, height) {
     ctx.fillText(digits.split("").join(" "), px + plateW * 0.5, py + plateH - 9);
     ctx.restore();
   } else if (badge.style === "exlibris") {
-    const cx = width * 0.5;
-    const cy = height * 0.59;
+    const hasBlurb = Boolean(book.back?.texts?.some((l) => l.id === "back-blurb" && l.show && layerText(book, l).trim()));
+    const twoTone = book.material?.binding === "quarter" || book.material?.binding === "half";
+    const hasBand = Boolean(book.structure?.band?.show);
+    const cx = width * (twoTone ? 0.43 : hasBand ? 0.56 : 0.5);
+    const cy = height * (hasBlurb ? 0.53 : 0.59);
     const bw = width * 0.34;
     const bh = height * 0.088;
     withFinish(layers, finishSpec, (ctx, color) => {
@@ -1237,8 +1270,11 @@ function drawBackBadge(layers, book, width, height) {
       ctx.restore();
     });
   } else if (badge.style === "edition") {
-    const cx = width * 0.5;
-    const cy = height * 0.59;
+    const hasBlurb = Boolean(book.back?.texts?.some((l) => l.id === "back-blurb" && l.show && layerText(book, l).trim()));
+    const twoTone = book.material?.binding === "quarter" || book.material?.binding === "half";
+    const hasBand = Boolean(book.structure?.band?.show);
+    const cx = width * (twoTone ? 0.43 : hasBand ? 0.56 : 0.5);
+    const cy = height * (hasBlurb ? 0.53 : 0.59);
     const bw = width * 0.38;
     const bh = height * 0.072;
     const line1 = (badge.code || "NO. 001 / 500").trim();
@@ -1287,7 +1323,13 @@ export function paintBack(book, baseTarget, foilTarget, onAsset, commit, reliefT
     });
   }
   drawMotifLayer(layers, book, back.motif, width, height);
-  back.texts.forEach((layer) => drawTextLayer(layers, book, layer, width, height));
+  const hasIsbn = back.badge?.style === "isbn";
+  back.texts.forEach((layer) => {
+    // Keep left-aligned title/author text cleanly clear of the lower-right ISBN barcode plate.
+    const nearIsbn = hasIsbn && !layer.vertical && layer.align === "left" && layer.x < 0.56 && layer.y >= 0.69 && layer.y <= 0.895;
+    const maxW = nearIsbn ? Math.min(layer.width || 0.8, Math.max(0.24, 0.57 - layer.x)) : null;
+    drawTextLayer(layers, book, layer, width, height, maxW);
+  });
   drawBackBadge(layers, book, width, height);
   if (!options.corners3d) drawCorners(layers.foil, book.details.corners?.style, width, height, "right");
   pressGroove(layers, book, "right", width, height);
@@ -1333,6 +1375,14 @@ export const BANDED = new Set(["bands", "bands5", "panels", "compartments"]);
 
 export function spineBandPositions(style) {
   return style === "bands5" ? BAND_POSITIONS_5 : BAND_POSITIONS_4;
+}
+
+/** Normalized half-height of a pasted spine title label, shared by 2D painting and 3D raised bands. */
+export function spineLabelHalf(spine, title) {
+  if (!spine?.label?.show || !title) return 0;
+  if (title.orient === "horizontal") return 0.085;
+  // Five-band spines leave a generous second compartment (0.27..0.635): fit the label cleanly inside it.
+  return spine.style === "bands5" ? 0.145 : 0.2;
 }
 
 function traceSpineLabel(ctx, shape, x, top, w, h) {
@@ -1405,7 +1455,7 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
   const labelled = Boolean(spine.label?.show && title);
   const labelShape = spine.label?.shape || "rect";
   const labelFramed = spine.label?.framed !== false;
-  const labelHalf = labelled ? (title.orient === "horizontal" ? 0.085 : 0.2) * height : 0;
+  const labelHalf = spineLabelHalf(spine, title) * height;
   const labelMinNorm = labelled ? title.y - labelHalf / height - 0.022 : -1;
   const labelMaxNorm = labelled ? title.y + labelHalf / height + 0.022 : -1;
   const bandPositions = spineBandPositions(spine.style);
@@ -1522,14 +1572,19 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
           if (labelled && title.y > stops[index] && title.y < stops[index + 1]) continue;
           ctx.strokeRect(34, top, width - 68, bottom - top);
         }
-        const cy = ((bandPositions[0] + bandPositions[1]) / 2) * height;
-        ctx.beginPath();
-        ctx.moveTo(width / 2, cy - 30);
-        ctx.lineTo(width / 2 + 20, cy);
-        ctx.lineTo(width / 2, cy + 30);
-        ctx.lineTo(width / 2 - 20, cy);
-        ctx.closePath();
-        ctx.fill();
+        const upperMid = (bandPositions[0] + bandPositions[1]) / 2;
+        const upperOccupied = (labelled && upperMid > labelMinNorm && upperMid < labelMaxNorm)
+          || spine.texts.some((layer) => layer.show && layerText(book, layer).trim() && Math.abs(layer.y - upperMid) < 0.08);
+        if (!upperOccupied) {
+          const cy = upperMid * height;
+          ctx.beginPath();
+          ctx.moveTo(width / 2, cy - 30);
+          ctx.lineTo(width / 2 + 20, cy);
+          ctx.lineTo(width / 2, cy + 30);
+          ctx.lineTo(width / 2 - 20, cy);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
     const emblemY = height - 122;
@@ -1567,9 +1622,8 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
       ctx.lineTo(width / 2 + 24, emblemY);
       ctx.stroke();
     } else if (spine.emblem === "fleur" || spine.emblem === "crown" || spine.emblem === "crescent" || spine.emblem === "seal") {
-      const key = spine.emblem === "crescent" ? "moon" : spine.emblem;
-      drawMotif(ctx, key, {
-        cx: width / 2, cy: emblemY - 4, size: 40, color, alpha: 1, lineWidth: 2, text: book.title
+      drawMotif(ctx, spine.emblem, {
+        cx: width / 2, cy: emblemY - 4, size: 38, color, alpha: 1, lineWidth: 2, text: book.title
       });
     }
     ctx.restore();
@@ -1670,7 +1724,12 @@ export function faceSignatures(book, face) {
       parts.base.push(side.image, side.image?.id ? Boolean(getImage(side.image.id)) : null);
       if (side.onlay?.show) {
         parts.base.push(side.onlay);
-        if (side.onlay.border) parts.foil.push([side.onlay.shape, side.onlay.x, side.onlay.y, side.onlay.width, side.onlay.height, side.onlay.border]);
+        if (side.onlay.border) {
+          parts.foil.push([
+            side.onlay.shape, side.onlay.x, side.onlay.y, side.onlay.width, side.onlay.height,
+            side.onlay.border, side.onlay.borderFinish, side.onlay.borderColor, side.onlay.borderLeaf
+          ]);
+        }
         parts.relief.push([side.onlay.mode, side.onlay.shape, side.onlay.x, side.onlay.y, side.onlay.width, side.onlay.height, side.onlay.border]);
       }
     } else if (face === "back" && side.badge && side.badge.style !== "none") {
@@ -1690,12 +1749,41 @@ export function faceSignatures(book, face) {
 export function endpaperSignature(book) {
   const { endpaper } = book.details;
   return JSON.stringify([
-    endpaper, book.material.color, book.seed,
+    endpaper, book.material.color, book.material.second, book.material.binding,
+    book.foil?.color, book.foil?.second, book.seed,
     endpaper.pattern === "grid" ? [book.front.motif.key, book.title] : null
   ]);
 }
 
 /* ---------- endpapers ---------- */
+
+/**
+ * Derive a high-craft contrasting print ink for endpaper patterns:
+ * - Dark endpapers print in a luminous metallic/parchment tint of the book's foil
+ *   (evoking gilt-stamped silk/brocade pastedowns).
+ * - Light/mid endpapers print in the covering dye when contrast is healthy, or
+ *   deepen harmoniously toward foil/espresso when cloth and endpaper share tone.
+ */
+function endpaperInks(book, paperColor) {
+  const paperLum = luminance(paperColor);
+  const coverHex = book.material.binding && book.material.binding !== "full"
+    ? (book.material.second || book.material.color)
+    : book.material.color;
+  const foilHex = book.foil?.color || "#d8b464";
+  if (paperLum < 0.22) {
+    const primary = mixHex(foilHex, "#f5ecd8", luminance(foilHex) < 0.25 ? 0.65 : 0.22);
+    const secondary = mixHex(book.foil?.second || "#f3e6cc", primary, 0.45);
+    return { primary, secondary, alpha: 0.46, dark: true };
+  }
+  const contrast = Math.abs(paperLum - luminance(coverHex));
+  let primary = coverHex;
+  if (contrast < 0.24) {
+    const candidate = luminance(foilHex) < 0.42 ? foilHex : coverHex;
+    primary = mixHex(candidate, "#231a12", 0.58);
+  }
+  const secondary = mixHex(foilHex, primary, luminance(foilHex) > 0.65 ? 0.45 : 0.3);
+  return { primary, secondary, alpha: 0.42, dark: false };
+}
 
 export function paintEndpaper(book, target) {
   const logical = { width: 512, height: 768 };
@@ -1704,7 +1792,8 @@ export function paintEndpaper(book, target) {
   const { color, pattern } = book.details.endpaper;
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, width, height);
-  const line = rgba(book.material.color, 0.34);
+  const ink = endpaperInks(book, color);
+  const line = rgba(ink.primary, ink.alpha);
 
   ctx.save();
   ctx.strokeStyle = line;
@@ -1714,7 +1803,7 @@ export function paintEndpaper(book, target) {
     for (let x = 28; x < width; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
     for (let y = 24; y < height; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
     drawMotif(ctx, book.front.motif.key, {
-      cx: width / 2, cy: height * 0.38, size: 112, color: rgba(book.material.color, 0.5), alpha: 0.8, lineWidth: 2, text: book.title
+      cx: width / 2, cy: height * 0.38, size: 112, color: rgba(ink.primary, ink.dark ? 0.68 : 0.56), alpha: 0.85, lineWidth: 2, text: book.title
     });
   } else if (pattern === "stripe") {
     for (let x = 10; x < width; x += 14) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
@@ -1726,26 +1815,46 @@ export function paintEndpaper(book, target) {
     }
   } else if (pattern !== "marble" && hasPattern(pattern)) {
     const mask = patternMask(pattern, target.canvas.width, target.canvas.height, logical, {
-      unit: 40, lineWidth: 1, seed: book.seed
+      unit: 40, lineWidth: 1.05, seed: book.seed
     });
-    // Paste is laid on thick; the other papers are printed lightly.
-    stampPattern(ctx, mask, width, height, book.material.color, pattern === "paste" ? 0.52 : 0.36);
+    // Paste is laid on thick; dark gilt brocade reads with crisp sheen.
+    const strength = pattern === "paste" ? 0.56 : ink.dark ? 0.48 : 0.44;
+    stampPattern(ctx, mask, width, height, ink.primary, strength);
   } else if (pattern === "marble") {
-    ctx.lineWidth = 1.4;
-    for (let band = 0; band < 46; band += 1) {
-      const y0 = (band / 46) * height * 1.3 - height * 0.15;
-      ctx.globalAlpha = 0.35 + ((band * 37) % 10) / 16;
+    // Authentic combed Turkish / nonpareil marbling: primary swirled pigment ribbons,
+    // secondary metallic/accent veins and delicate fine comb filaments.
+    const random = seededRandom(hashSeed(`endpaper-marble-${book.seed}`));
+    const phaseA = random() * 6.28;
+    const phaseB = random() * 6.28;
+    const traceVein = (y0, ampA, ampB, freqC, combShift) => {
       ctx.beginPath();
-      for (let step = 0; step <= 64; step += 1) {
-        const t = step / 64;
+      for (let step = 0; step <= 72; step += 1) {
+        const t = step / 72;
         const x = t * width;
         const y = y0
-          + Math.sin(t * 6.3 + band * 0.7) * 26
-          + Math.sin(t * 15.1 + band * 1.9) * 9
-          + Math.sin(t * 2.1 + band * 0.31) * 44;
+          + Math.sin(t * 6.2 + combShift + phaseA) * ampA
+          + Math.sin(t * 14.4 + combShift * 2.1 + phaseB) * ampB
+          + Math.sin(t * freqC + combShift * 0.45) * 34;
         if (step === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.stroke();
+    };
+    // Soft broad under-veins
+    for (let band = 0; band < 34; band += 1) {
+      const y0 = (band / 34) * height * 1.32 - height * 0.16;
+      ctx.strokeStyle = band % 3 === 0 ? ink.secondary : ink.primary;
+      ctx.globalAlpha = (ink.dark ? 0.24 : 0.18) + (band % 5) * 0.04;
+      ctx.lineWidth = 4.2 + (band % 4) * 2.2;
+      traceVein(y0, 26, 9, 2.2, band * 0.62);
+    }
+    // Crisp combed hairlines & gilt/cream accent stone veins
+    for (let band = 0; band < 44; band += 1) {
+      const y0 = (band / 44) * height * 1.3 - height * 0.15;
+      const highlight = band % 5 === 2;
+      ctx.strokeStyle = highlight ? (ink.dark ? "#f5ebd4" : ink.secondary) : ink.primary;
+      ctx.globalAlpha = highlight ? (ink.dark ? 0.36 : 0.42) : (ink.dark ? 0.32 : 0.28);
+      ctx.lineWidth = highlight ? 1.15 : 1.5;
+      traceVein(y0 + 3, 25, 10, 2.1, band * 0.7);
     }
   }
   ctx.restore();

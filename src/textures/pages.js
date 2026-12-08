@@ -1101,7 +1101,7 @@ export function paintPage(book, entry, index, target, onAsset) {
 export function pageSignature(book, entry) {
   return JSON.stringify([
     book.id, book.interior, book.title, book.subtitle, book.author, book.series,
-    book.front.motif.key, book.material, book.foil.preset, entry
+    book.front.motif.key, book.material, book.foil.preset, book.foil.color, entry
   ], (key, value) => (key === "label" ? undefined : value));
 }
 

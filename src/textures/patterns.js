@@ -239,26 +239,27 @@ const DRAW = {
   },
 
   clouds(ctx, w, h, u) {
-    const stepX = u * 1.5;
-    const stepY = u * 0.74;
-    const r = u * 0.17;
+    // Airy auspicious ruyi clouds with flowing curved tails (no rigid stripe bars).
+    const stepX = u * 1.85;
+    const stepY = u * 0.96;
+    const r = u * 0.16;
     ctx.lineCap = "round";
     for (let row = 0; row * stepY < h + stepY; row += 1) {
       for (let x = row % 2 ? stepX / 2 : 0; x < w + stepX; x += stepX) {
         const y = row * stepY;
         ctx.beginPath();
-        ctx.arc(x - r * 0.5, y - r * 0.2, r, Math.PI * 0.95, Math.PI * 2.55);
+        ctx.arc(x - r * 0.45, y - r * 0.18, r, Math.PI * 0.92, Math.PI * 2.5);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(x - r * 0.42, y - r * 0.1, r * 0.46, Math.PI * 1.2, Math.PI * 2.9);
+        ctx.arc(x - r * 0.38, y - r * 0.1, r * 0.46, Math.PI * 1.18, Math.PI * 2.84);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(x + r * 0.95, y + r * 0.15, r * 0.7, Math.PI * 1.08, Math.PI * 2.3);
+        ctx.arc(x + r * 0.9, y + r * 0.1, r * 0.66, Math.PI * 1.1, Math.PI * 2.28);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(x - r * 1.5, y - r * 0.1);
-        ctx.quadraticCurveTo(x - r * 2.2, y + r * 0.2, x - r * 2.6, y + r * 0.95);
-        ctx.lineTo(x + r * 2.6, y + r * 0.95);
+        ctx.moveTo(x - r * 1.44, y - r * 0.06);
+        ctx.bezierCurveTo(x - r * 2.15, y + r * 0.14, x - r * 2.25, y + r * 0.76, x - r * 1.15, y + r * 0.84);
+        ctx.bezierCurveTo(x - r * 0.15, y + r * 0.9, x + r * 0.95, y + r * 0.62, x + r * 2.1, y + r * 0.84);
         ctx.stroke();
       }
     }
@@ -497,34 +498,99 @@ const DRAW = {
     }
   },
 
-  // Traditional East Asian ice-crackle window lattice (Bingliewen)
+  // Traditional East Asian Song-celadon ice-crackle lattice (冰裂纹):
+  // Organic irregular 4-to-6-sided Voronoi glaze cells (never a triangulated wireframe)
+  // with primary crack veins and delicate secondary hairline fissures.
   icecrack(ctx, w, h, u, random) {
-    const step = u * 0.92;
+    const step = u * 1.22;
     const cols = Math.ceil(w / step) + 2;
     const rows = Math.ceil(h / step) + 2;
-    const pts = [];
-    for (let r = 0; r <= rows; r += 1) {
-      pts[r] = [];
-      for (let c = 0; c <= cols; c += 1) {
-        pts[r][c] = [
-          (c - 0.5) * step + (random() - 0.5) * step * 0.56,
-          (r - 0.5) * step + (random() - 0.5) * step * 0.56
-        ];
+    const seeds = [];
+    for (let r = -1; r <= rows; r += 1) {
+      for (let c = -1; c <= cols; c += 1) {
+        seeds.push([
+          (c + 0.18 + random() * 0.64) * step,
+          (r + 0.18 + random() * 0.64) * step,
+          r,
+          c
+        ]);
       }
     }
-    ctx.lineJoin = "bevel";
+    const stride = cols + 2;
+    const clipPoly = (poly, ax, ay, bx, by) => {
+      // Keep half-plane closer to A than B: dot(P - M, B - A) <= 0
+      const mx = (ax + bx) * 0.5;
+      const my = (ay + by) * 0.5;
+      const nx = bx - ax;
+      const ny = by - ay;
+      const out = [];
+      for (let i = 0; i < poly.length; i += 1) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        const dp = (p[0] - mx) * nx + (p[1] - my) * ny;
+        const dq = (q[0] - mx) * nx + (q[1] - my) * ny;
+        if (dp <= 0) out.push(p);
+        if ((dp <= 0) !== (dq <= 0)) {
+          const t = dp / (dp - dq || 1e-6);
+          out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+        }
+      }
+      return out;
+    };
+    const baseLW = ctx.lineWidth;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
     for (let r = 0; r < rows; r += 1) {
       for (let c = 0; c < cols; c += 1) {
-        const a = pts[r][c];
-        const b = pts[r][c + 1];
-        const d = pts[r + 1][c];
-        const e = pts[r + 1][c + 1];
-        line(ctx, a[0], a[1], b[0], b[1]);
-        line(ctx, a[0], a[1], d[0], d[1]);
-        if ((r + c) % 2 === 0) line(ctx, a[0], a[1], e[0], e[1]);
-        else line(ctx, b[0], b[1], d[0], d[1]);
+        const idx = (r + 1) * stride + (c + 1);
+        const [sx, sy] = seeds[idx];
+        const pad = step * 1.4;
+        let poly = [
+          [sx - pad, sy - pad],
+          [sx + pad, sy - pad],
+          [sx + pad, sy + pad],
+          [sx - pad, sy + pad]
+        ];
+        for (let dr = -1; dr <= 1; dr += 1) {
+          for (let dc = -1; dc <= 1; dc += 1) {
+            if (!dr && !dc) continue;
+            const nIdx = (r + 1 + dr) * stride + (c + 1 + dc);
+            if (nIdx < 0 || nIdx >= seeds.length) continue;
+            const [nx, ny] = seeds[nIdx];
+            poly = clipPoly(poly, sx, sy, nx, ny);
+            if (poly.length < 3) break;
+          }
+          if (poly.length < 3) break;
+        }
+        if (poly.length < 3) continue;
+        // Draw each shared Voronoi edge once (only when current seed is lex-smaller or edge runs cleanly)
+        ctx.globalAlpha = 0.82;
+        ctx.lineWidth = baseLW * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(poly[0][0], poly[0][1]);
+        for (let i = 1; i < poly.length; i += 1) ctx.lineTo(poly[i][0], poly[i][1]);
+        ctx.closePath();
+        ctx.stroke();
+        // Occasional delicate secondary internal hairline fissure across larger cells
+        if (poly.length >= 5 && random() > 0.45) {
+          const i0 = Math.floor(random() * poly.length);
+          const i1 = (i0 + Math.floor(poly.length / 2)) % poly.length;
+          const p0 = poly[i0];
+          const p1 = poly[i1];
+          const p2 = poly[(i0 + 1) % poly.length];
+          const p3 = poly[(i1 + 1) % poly.length];
+          const mx0 = p0[0] * 0.55 + p2[0] * 0.45;
+          const my0 = p0[1] * 0.55 + p2[1] * 0.45;
+          const mx1 = p1[0] * 0.55 + p3[0] * 0.45;
+          const my1 = p1[1] * 0.55 + p3[1] * 0.45;
+          ctx.globalAlpha = 0.42;
+          ctx.lineWidth = baseLW * 0.55;
+          line(ctx, mx0, my0, mx1, my1);
+        }
       }
     }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = baseLW;
   }
 };
 

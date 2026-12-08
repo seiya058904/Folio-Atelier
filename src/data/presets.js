@@ -325,9 +325,9 @@ export const LAYOUTS = {
       motif: { x: 0.64, y: 0.66, scale: 1.05, finish: "foil", color: "#f4eee6", opacity: 0.9 },
       texts: [
         text("series", "series", { show: false, font: "inter", size: 14, weight: 500, tracking: 0.24, upper: true, y: 0.94 }),
-        text("title", "title", { font: "notoserifsc", size: 54, weight: 600, vertical: true, x: 0.205, y: 0.33, width: 0.44, finish: "ink", color: "#1e1813" }),
-        text("subtitle", "subtitle", { show: false, size: 22, vertical: true, x: 0.36, y: 0.33, width: 0.4 }),
-        text("author", "author", { font: "notoserifsc", size: 22, weight: 500, vertical: true, tracking: 0.12, x: 0.86, y: 0.8, width: 0.3 })
+        text("title", "title", { font: "notoserifsc", size: 54, weight: 600, vertical: true, x: 0.223, y: 0.33, width: 0.44, finish: "ink", color: "#1e1813" }),
+        text("subtitle", "subtitle", { show: false, size: 22, vertical: true, x: 0.38, y: 0.33, width: 0.4 }),
+        text("author", "author", { font: "notoserifsc", size: 22, weight: 500, vertical: true, tracking: 0.12, x: 0.83, y: 0.82, width: 0.3 })
       ]
     }
   },
@@ -389,10 +389,10 @@ export const LAYOUTS = {
       border: { style: "corners", inset: 0.06, finish: "foil", color: "#f4eee6" },
       motif: { x: 0.32, y: 0.68, scale: 1.02, finish: "foil", color: "#f4eee6", opacity: 0.9 },
       texts: [
-        text("series", "series", { font: "notoserifsc", size: 16, weight: 500, tracking: 0.22, vertical: true, x: 0.86, y: 0.22, width: 0.28 }),
-        text("title", "title", { font: "notoserifsc", size: 74, weight: 600, vertical: true, x: 0.72, y: 0.44, width: 0.66 }),
-        text("subtitle", "subtitle", { font: "notoserifsc", size: 22, weight: 400, vertical: true, x: 0.56, y: 0.5, width: 0.56 }),
-        text("author", "author", { font: "notoserifsc", size: 22, weight: 500, tracking: 0.14, vertical: true, x: 0.18, y: 0.78, width: 0.3 })
+        text("series", "series", { font: "notoserifsc", size: 16, weight: 500, tracking: 0.22, vertical: true, x: 0.825, y: 0.24, width: 0.28 }),
+        text("title", "title", { font: "notoserifsc", size: 74, weight: 600, vertical: true, x: 0.715, y: 0.44, width: 0.64 }),
+        text("subtitle", "subtitle", { font: "notoserifsc", size: 22, weight: 400, vertical: true, x: 0.565, y: 0.5, width: 0.54 }),
+        text("author", "author", { font: "notoserifsc", size: 22, weight: 500, tracking: 0.14, vertical: true, x: 0.195, y: 0.78, width: 0.28 })
       ]
     }
   }
@@ -424,7 +424,7 @@ export const PRESETS = [
     tags: ["Slipcase", "5 raised bands", "Gauffered"],
     specimen: { en: "Nocturnes", zh: "暗夜奏鸣", authorEn: "F. Chopin", authorZh: "肖邦" },
     material: { kind: "leather", color: "#15161a" },
-    foil: { preset: "gold", color: "#e8c06e", second: "#f2e1ba", texture: "polished" },
+    foil: { preset: "gold", color: "#f0ca78", second: "#f5e6c4", texture: "polished" },
     layout: "monument",
     motif: "laurel",
     border: "fillets",
@@ -437,7 +437,11 @@ export const PRESETS = [
     spine: {
       style: "bands5",
       emblem: "crown",
-      label: { show: true, shape: "rect", framed: true, color: "#5c171c" }
+      label: { show: true, shape: "rect", framed: true, color: "#5c171c" },
+      texts: {
+        "spine-title": { y: 0.452, size: 58 },
+        "spine-author": { y: 0.835, size: 18 }
+      }
     },
     back: {
       border: { style: "single", inset: 0.055, finish: "foil" },
@@ -445,7 +449,7 @@ export const PRESETS = [
       badge: { style: "edition", code: "NO. 001 / 250", price: "ATELIER FINE PRESS" }
     },
     details: {
-      edge: { style: "gauffered", color: "#dfb662" },
+      edge: { style: "gauffered", color: "#e4bc68" },
       endpaper: { color: "#231e1b", pattern: "damask" },
       ribbon: { show: true, color: "#7a1d22", double: true, second: "#dfb662" },
       headband: { color: "#7a1d22", striped: true, second: "#dfb662" }
@@ -468,30 +472,32 @@ export const PRESETS = [
     tags: ["Twin clasps", "Shield inlay", "Filigree"],
     specimen: { en: "Chronicles", zh: "勃艮第编年", authorEn: "H. Valois", authorZh: "瓦卢瓦" },
     material: { kind: "leather", color: "#4d1519" },
-    foil: { preset: "antique", color: "#f0c572", second: "#d07c4e", texture: "brushed" },
+    foil: { preset: "antique", color: "#f3ca78", second: "#de8e5c", texture: "brushed" },
     layout: "crest",
     motif: "archway",
     border: "arch",
     frontOverrides: {
+      border: { inset: 0.072 },
       onlay: {
         show: true, mode: "inlay", shape: "shield", kind: "leather", border: true,
-        color: "#260b0e", x: 0.5, y: 0.51, width: 0.52, height: 0.37
+        color: "#260b0e", x: 0.5, y: 0.515, width: 0.52, height: 0.36
       },
-      motif: { y: 0.495, scale: 1.04 },
+      motif: { y: 0.505, scale: 0.9 },
       texts: {
-        title: { font: "cinzel", size: 62, y: 0.225 },
+        series: { y: 0.115 },
+        title: { font: "cinzel", size: 58, y: 0.21, width: 0.72 },
         subtitle: { y: 0.785, leaf: "second" },
         author: { y: 0.87 }
       }
     },
     spine: { style: "compartments", emblem: "fleur" },
     back: {
-      border: { style: "double", inset: 0.055, finish: "foil" },
+      border: { style: "double", inset: 0.072, finish: "foil" },
       motif: { key: "key", x: 0.5, y: 0.34, scale: 0.92 },
       badge: { style: "exlibris", code: "BIBLIOTHECA PRIVATA" }
     },
     details: {
-      edge: { style: "gilt_crimson", color: "#e0b760" },
+      edge: { style: "gilt_crimson", color: "#e5be68" },
       corners: "filigree",
       endpaper: { color: "#3d181b", pattern: "marble" },
       ribbon: { show: true, color: "#dfb560", double: false },
@@ -515,24 +521,30 @@ export const PRESETS = [
     tags: ["Wax seal", "Brass clasp", "Marbled"],
     specimen: { en: "Mare Nostrum", zh: "四海舆图志", authorEn: "A. Mercator", authorZh: "墨卡托" },
     material: { kind: "vellum", color: "#ebe0c6" },
-    foil: { preset: "bronze", color: "#7a4920", metalness: 0.9, roughness: 0.3, second: "#283948", texture: "brushed" },
+    foil: { preset: "bronze", color: "#a87434", metalness: 0.92, roughness: 0.26, second: "#283948", texture: "brushed" },
     layout: "classic",
     motif: "anchor",
     border: "ornate",
-    pattern: { key: "contour", finish: "blind", scale: 1.15, opacity: 0.52 },
+    pattern: { key: "contour", finish: "blind", scale: 1.15, opacity: 0.32 },
     frontOverrides: {
-      seal: { show: true, color: "#801e1a", letter: "", motif: "compass", scale: 0.94, x: 0.80, y: 0.83 },
+      border: { inset: 0.072 },
+      seal: { show: true, color: "#801e1a", letter: "", motif: "compass", scale: 0.92, x: 0.76, y: 0.815 },
       texts: {
-        title: { font: "cormorant", size: 88, y: 0.69 }
+        title: { font: "cormorant", size: 84, y: 0.685, width: 0.74 },
+        subtitle: { y: 0.785, leaf: "second" },
+        author: { y: 0.895 }
       }
     },
     spine: {
       style: "double",
       emblem: "star",
-      label: { show: true, shape: "oval", framed: true, color: "#263847" }
+      label: { show: true, shape: "oval", framed: true, color: "#263847" },
+      texts: {
+        "spine-title": { size: 56 }
+      }
     },
     back: {
-      border: { style: "ornate", inset: 0.055, finish: "foil" },
+      border: { style: "ornate", inset: 0.072, finish: "foil" },
       motif: { key: "waves", x: 0.5, y: 0.34, scale: 1.0 },
       badge: { style: "edition", code: "FOLIO MARITIMA", price: "CHART IV" }
     },
@@ -548,9 +560,9 @@ export const PRESETS = [
       bulk: 1.08,
       clasp: { show: true, metal: "brass", style: "single" }
     },
-    stamp: { relief: "deboss", depth: 0.55 },
+    stamp: { relief: "deboss", depth: 0.52 },
     wear: { scuff: 0.16, fade: 0.07 },
-    interior: { paper: "aged", ink: "navy", bodyFont: "garamond", headingFont: "cormorant", chapterStyle: "classic" },
+    interior: { paper: "aged", ink: "blue", bodyFont: "garamond", headingFont: "cormorant", chapterStyle: "classic" },
     palette: palette("#dfd5be", "#c9bc9f", "#f6efe1", "#221b14", "#665848", "#3e2618", "#1d1009", "#fff4dc", "#b8aa90")
   },
   {
@@ -561,10 +573,10 @@ export const PRESETS = [
     tags: ["Half leather", "Marbled", "Sprinkled"],
     specimen: { en: "The Almanac", zh: "岁时博物志", authorEn: "R. Hooke", authorZh: "胡克" },
     material: { kind: "leather", color: "#cbb38a", binding: "half", second: "#3b2316" },
-    foil: { preset: "antique", color: "#efc26e", second: "#c87046", texture: "brushed" },
+    foil: { preset: "antique", color: "#f0c674", second: "#c87046", texture: "brushed" },
     layout: "panel",
     motif: "hourglass",
-    pattern: { key: "marble", finish: "ink", color: "#5e2c1c", opacity: 0.52 },
+    pattern: { key: "marble", finish: "ink", color: "#5e2c1c", opacity: 0.4 },
     frontOverrides: {
       motif: { finish: "ink", color: "#341e12", opacity: 0.88, scale: 0.84, y: 0.74 }
     },
@@ -574,8 +586,13 @@ export const PRESETS = [
       label: { show: true, shape: "bevel", framed: true, color: "#6c1c20" }
     },
     back: {
-      motif: { key: "sun", x: 0.5, y: 0.34, scale: 0.9, finish: "ink", color: "#341e12" },
-      badge: { style: "exlibris", code: "EX LIBRIS · ATELIER" }
+      border: { style: "none", finish: "ink", color: "#341e12" },
+      motif: { key: "sun", x: 0.43, y: 0.34, scale: 0.9, finish: "ink", color: "#341e12" },
+      badge: { style: "exlibris", code: "EX LIBRIS · ATELIER" },
+      texts: {
+        "*": { finish: "ink", color: "#321d12" },
+        "back-imprint": { finish: "ink", color: "#321d12", x: 0.76 }
+      }
     },
     details: {
       edge: { style: "sprinkled", color: "#8c2b1f" },
@@ -600,36 +617,38 @@ export const PRESETS = [
     theme: "eastern",
     label: "Cinnabar",
     note: "Urushi lacquer · antique gold · red under gold",
-    tags: ["Urushi lacquer", "Filigree", "Red under gold"],
+    tags: ["Urushi lacquer", "Greek key", "Red under gold"],
     specimen: { en: "Plum & Snow", zh: "寒梅诗笺", authorEn: "Lin Bu", authorZh: "林逋" },
     material: { kind: "lacquer", color: "#7d1f18" },
-    foil: { preset: "antique", color: "#f3c978", second: "#f6ebd4", texture: "polished" },
+    foil: { preset: "antique", color: "#f5ce7d", second: "#f6ebd4", texture: "polished" },
     layout: "poetic",
     motif: "plum",
     border: "meander",
-    pattern: { key: "icecrack", finish: "blind", scale: 1.06, opacity: 0.72 },
+    pattern: { key: "icecrack", finish: "blind", scale: 1.18, opacity: 0.24 },
     frontOverrides: {
-      motif: { x: 0.34, y: 0.66, scale: 1.12 },
+      border: { inset: 0.052 },
+      motif: { x: 0.34, y: 0.65, scale: 1.08 },
       texts: {
-        title: { font: "xiaowei", size: 76 },
-        author: { leaf: "second" }
+        title: { font: "xiaowei", size: 74, x: 0.715 },
+        subtitle: { x: 0.565 },
+        series: { x: 0.825, y: 0.24 },
+        author: { x: 0.195, y: 0.78, leaf: "second" }
       }
     },
-    spine: { style: "bands5", emblem: "seal" },
+    spine: { style: "frame", emblem: "seal" },
     back: {
-      border: { style: "meander", inset: 0.055, finish: "foil" },
+      border: { style: "meander", inset: 0.052, finish: "foil" },
       motif: { key: "cloud", x: 0.5, y: 0.34, scale: 0.96 },
       badge: { style: "edition", code: "NO. 01 / 88", price: "URUSHI EDITION" }
     },
     details: {
-      edge: { style: "gilt_crimson", color: "#e3bc68" },
-      corners: "filigree",
+      edge: { style: "gilt_crimson", color: "#e5be6a" },
       endpaper: { color: "#4d1512", pattern: "clouds" },
       ribbon: { show: true, color: "#e3bc68", double: true, second: "#9e241b" },
       headband: { color: "#7d1f18", striped: true, second: "#e3bc68" }
     },
     structure: { trim: "standard", bulk: 0.95 },
-    stamp: { relief: "deboss", depth: 0.56 },
+    stamp: { relief: "deboss", depth: 0.52 },
     interior: { paper: "rice", ink: "burgundy", bodyFont: "notoserifsc", headingFont: "xiaowei", chapterStyle: "ornament" },
     palette: palette("#541915", "#380f0c", "#f6ebd9", "#f8efe0", "#d9b4a8", "#3a1b13", "#180905", "#fbd8a8", "#a8564a")
   },
@@ -644,13 +663,13 @@ export const PRESETS = [
     foil: { preset: "champagne", color: "#f0e2c2", metalness: 0.65, roughness: 0.36, texture: "matte" },
     layout: "slip",
     motif: "seal",
-    pattern: { key: "seigaiha", finish: "blind", scale: 1.05, opacity: 0.65 },
+    pattern: { key: "seigaiha", finish: "blind", scale: 1.05, opacity: 0.44 },
     frontOverrides: {
-      motif: { finish: "ink", color: "#c83426", opacity: 0.96, scale: 0.92, x: 0.66, y: 0.68 }
+      motif: { finish: "ink", color: "#c83426", opacity: 0.96, scale: 0.9, x: 0.64, y: 0.66 }
     },
     spine: { style: "none", emblem: "none" },
     back: {
-      motif: { key: "bamboo", x: 0.5, y: 0.42, scale: 0.92 }
+      motif: { key: "bamboo", x: 0.5, y: 0.42, scale: 0.94 }
     },
     details: {
       edge: { style: "plain", color: "#e8dfc8" },
@@ -660,7 +679,7 @@ export const PRESETS = [
     },
     structure: { trim: "standard", bulk: 0.68 },
     stamp: { relief: "flat", depth: 0.35 },
-    interior: { paper: "rice", ink: "navy", bodyFont: "notoserifsc", headingFont: "notoserifsc", chapterStyle: "classic" },
+    interior: { paper: "rice", ink: "blue", bodyFont: "notoserifsc", headingFont: "notoserifsc", chapterStyle: "classic" },
     palette: palette("#1b263b", "#111929", "#f0e8d8", "#f3ece0", "#aeb9cc", "#301f17", "#150c08", "#e8dfc8", "#657ca0")
   },
   {
@@ -671,11 +690,11 @@ export const PRESETS = [
     tags: ["Silk inlay", "Gilt edges", "Double ribbon"],
     specimen: { en: "Jade Pavilion", zh: "翠微清集", authorEn: "Wang Wei", authorZh: "王维" },
     material: { kind: "silk", color: "#1e564a" },
-    foil: { preset: "gold", color: "#f3da90", second: "#e0eee6", texture: "polished" },
+    foil: { preset: "gold", color: "#f5de96", second: "#e4f2ea", texture: "polished" },
     layout: "crest",
     motif: "lotus",
     border: "double",
-    pattern: { key: "clouds", finish: "blind", scale: 1.06, opacity: 0.84 },
+    pattern: { key: "clouds", finish: "blind", scale: 1.12, opacity: 0.36 },
     frontOverrides: {
       onlay: {
         show: true, mode: "inlay", shape: "oval", kind: "silk", border: true,
@@ -723,17 +742,22 @@ export const PRESETS = [
     border: "corners",
     frontOverrides: {
       border: { finish: "ink", color: "#233b2e", inset: 0.06 },
-      motif: { finish: "ink", color: "#233b2e", opacity: 0.92, x: 0.32, y: 0.36, scale: 1.04 },
+      motif: { finish: "ink", color: "#233b2e", opacity: 0.92, x: 0.32, y: 0.36, scale: 1.06 },
       texts: {
         title: { font: "notoserifsc", size: 76, finish: "ink", color: "#1c2620", x: 0.78 },
-        subtitle: { finish: "foil", x: 0.62 },
+        subtitle: { finish: "ink", color: "#4d5e51", x: 0.62 },
         author: { finish: "ink", color: "#233b2e" },
-        series: { finish: "foil" }
+        series: { finish: "ink", color: "#7a3b24" }
       }
     },
     spine: { style: "none", emblem: "none" },
     back: {
-      motif: { key: "peaks", x: 0.5, y: 0.4, scale: 0.94, finish: "ink", color: "#233b2e" }
+      border: { style: "none", finish: "ink", color: "#233b2e" },
+      motif: { key: "peaks", x: 0.5, y: 0.38, scale: 0.96, finish: "ink", color: "#233b2e" },
+      texts: {
+        "*": { finish: "ink", color: "#233b2e" },
+        "back-imprint": { finish: "ink", color: "#556358" }
+      }
     },
     details: {
       edge: { style: "plain", color: "#e9e0cc" },
@@ -753,18 +777,18 @@ export const PRESETS = [
     theme: "botanical",
     label: "Herbarium",
     note: "Oatmeal linen · botanical edges · moss wax seal",
-    tags: ["Botanical edge", "Wax seal", "Scalloped"],
+    tags: ["Botanical edge", "Wax seal", "Leaf roll"],
     specimen: { en: "Flora Botanica", zh: "草木标本集", authorEn: "M. Merian", authorZh: "梅里安" },
     material: { kind: "linen", color: "#ede5d2" },
-    foil: { preset: "bronze", color: "#7f5122", metalness: 0.88, roughness: 0.3, second: "#274331", texture: "brushed" },
+    foil: { preset: "bronze", color: "#9b6930", metalness: 0.9, roughness: 0.28, second: "#274331", texture: "brushed" },
     layout: "crest",
     motif: "moth",
     border: "roll",
-    pattern: { key: "artnouveau", finish: "blind", scale: 1.15, opacity: 0.56 },
+    pattern: { key: "artnouveau", finish: "blind", scale: 1.18, opacity: 0.28 },
     frontOverrides: {
-      border: { finish: "foil", inset: 0.055 },
+      border: { finish: "foil", inset: 0.052 },
       motif: { finish: "ink", color: "#213c2c", opacity: 0.92, scale: 1.38, y: 0.5 },
-      seal: { show: true, color: "#355138", letter: "", motif: "branch", scale: 0.9, x: 0.79, y: 0.84 },
+      seal: { show: true, color: "#355138", letter: "", motif: "branch", scale: 0.9, x: 0.78, y: 0.83 },
       texts: {
         title: { font: "playfair", size: 62, upper: false, tracking: 0.02, finish: "ink", color: "#1d3225", y: 0.215 },
         series: { finish: "foil", y: 0.12 },
@@ -774,13 +798,17 @@ export const PRESETS = [
     },
     spine: { style: "compartments", emblem: "motif" },
     back: {
-      border: { style: "roll", inset: 0.055, finish: "foil" },
+      border: { style: "roll", inset: 0.052, finish: "foil" },
       motif: { key: "branch", x: 0.5, y: 0.36, scale: 1.0, finish: "ink", color: "#213c2c" },
-      badge: { style: "exlibris", code: "HERBARIUM FOLIO" }
+      badge: { style: "exlibris", code: "HERBARIUM FOLIO" },
+      texts: {
+        "back-title": { finish: "ink", color: "#1d3225" },
+        "back-author": { finish: "ink", color: "#355138" },
+        "back-imprint": { finish: "ink", color: "#355138" }
+      }
     },
     details: {
       edge: { style: "botanical", color: "#3b5e42" },
-      corners: "scalloped",
       endpaper: { color: "#dfe5d5", pattern: "sprigs" },
       ribbon: { show: true, color: "#355138", double: true, second: "#9a6a3c" },
       headband: { color: "#274331", striped: true, second: "#e5dec9" }
@@ -798,11 +826,11 @@ export const PRESETS = [
     tags: ["Tweed", "Leather onlay", "Copper clasp"],
     specimen: { en: "Sylva", zh: "高地林野", authorEn: "J. Evelyn", authorZh: "伊夫林" },
     material: { kind: "tweed", color: "#233c2e" },
-    foil: { preset: "gold", color: "#ebc570", second: "#d68454", texture: "polished" },
+    foil: { preset: "gold", color: "#efd07e", second: "#e49b6a", texture: "polished" },
     layout: "plate",
     motif: "sun",
     border: "fleurons",
-    pattern: { key: "herringbone", finish: "blind", scale: 1.1, opacity: 0.45 },
+    pattern: { key: "herringbone", finish: "blind", scale: 1.1, opacity: 0.32 },
     frontOverrides: {
       onlay: {
         show: true, mode: "onlay", shape: "diamond", kind: "leather", border: true,
@@ -817,7 +845,7 @@ export const PRESETS = [
     spine: { style: "bands", emblem: "star" },
     back: {
       border: { style: "single", inset: 0.055, finish: "foil" },
-      motif: { key: "tree", x: 0.5, y: 0.34, scale: 0.96 }
+      motif: { key: "tree", x: 0.5, y: 0.36, scale: 1.02 }
     },
     details: {
       edge: { style: "gilt", color: "#dfc06c" },
@@ -842,16 +870,16 @@ export const PRESETS = [
     tags: ["Wood veneer", "Slipcase", "Paste edges"],
     specimen: { en: "Timber & Grain", zh: "杉木年轮", authorEn: "G. Nakashima", authorZh: "中岛胜寿" },
     material: { kind: "wood", color: "#5c3a23" },
-    foil: { preset: "champagne", color: "#f5e4be", second: "#d27d4e", texture: "brushed" },
+    foil: { preset: "champagne", color: "#f6e7c4", second: "#de8c5e", texture: "brushed" },
     layout: "minimal",
     motif: "tree",
     border: "triple",
     frontOverrides: {
       border: { inset: 0.055 },
-      motif: { y: 0.78, scale: 0.64 },
+      motif: { y: 0.76, scale: 0.74 },
       texts: {
-        title: { font: "marcellus", size: 62, tracking: 0.09, y: 0.36, width: 0.74 },
-        author: { font: "inter", size: 17, tracking: 0.24, y: 0.455 }
+        title: { font: "marcellus", size: 62, tracking: 0.09, y: 0.35, width: 0.74 },
+        author: { font: "inter", size: 17, tracking: 0.24, y: 0.445 }
       }
     },
     spine: { style: "frame", emblem: "diamond" },
@@ -862,7 +890,6 @@ export const PRESETS = [
     },
     details: {
       edge: { style: "paste", color: "#b66138" },
-      corners: "plain",
       endpaper: { color: "#dfd1bc", pattern: "paste" },
       ribbon: { show: true, color: "#c26436", double: false },
       headband: { color: "#5c3a23", striped: true, second: "#f5e4be" }
@@ -884,11 +911,11 @@ export const PRESETS = [
     tags: ["Cork", "Topographic", "Elastic band"],
     specimen: { en: "High Passes", zh: "山脊勘记", authorEn: "A. Humboldt", authorZh: "洪堡" },
     material: { kind: "cork", color: "#b3875b" },
-    foil: { preset: "black", color: "#1d150f", second: "#e38c52", texture: "matte" },
+    foil: { preset: "black", color: "#1d150f", second: "#733118", texture: "matte" },
     layout: "plate",
     motif: "star",
     border: "corners",
-    pattern: { key: "contour", finish: "blind", scale: 1.25, opacity: 0.72 },
+    pattern: { key: "contour", finish: "blind", scale: 1.25, opacity: 0.36 },
     frontOverrides: {
       border: { inset: 0.055 },
       motif: { x: 0.445, y: 0.565, scale: 1.18 },
@@ -902,8 +929,13 @@ export const PRESETS = [
     spine: { style: "rules", emblem: "star" },
     back: {
       border: { style: "corners", inset: 0.055, finish: "foil" },
-      motif: { key: "peaks", x: 0.5, y: 0.35, scale: 0.94 },
-      badge: { style: "edition", code: "SURVEY FOLIO · IV", price: "ALPINE ARCHIVE" }
+      motif: { key: "peaks", x: 0.56, y: 0.35, scale: 0.96 },
+      badge: { style: "edition", code: "SURVEY FOLIO · IV", price: "ALPINE ARCHIVE" },
+      texts: {
+        "*": { x: 0.25, width: 0.65 },
+        "back-author": { x: 0.252, width: 0.65 },
+        "back-imprint": { x: 0.91, width: 0.55 }
+      }
     },
     details: {
       edge: { style: "tinted", color: "#3d281a" },
@@ -933,10 +965,10 @@ export const PRESETS = [
     tags: ["Quarter canvas", "Diamond onlay", "Stained edge"],
     specimen: { en: "Commedia", zh: "菱格剧目", authorEn: "C. Goldoni", authorZh: "哥尔多尼" },
     material: { kind: "canvas", color: "#efe5cf", binding: "quarter", second: "#701b29" },
-    foil: { preset: "gold", color: "#ecc670", second: "#701b29", texture: "polished" },
+    foil: { preset: "gold", color: "#f0cc76", second: "#701b29", texture: "polished" },
     layout: "panel",
     motif: "knot",
-    pattern: { key: "harlequin", finish: "ink", color: "#701b29", opacity: 0.44 },
+    pattern: { key: "harlequin", finish: "ink", color: "#701b29", opacity: 0.4 },
     frontOverrides: {
       onlay: {
         show: true, mode: "onlay", shape: "diamond", kind: "leather", border: true,
@@ -950,8 +982,14 @@ export const PRESETS = [
       label: { show: true, shape: "oval", framed: true, color: "#3a1019" }
     },
     back: {
-      motif: { key: "knot", x: 0.5, y: 0.34, scale: 0.88, finish: "ink", color: "#701b29" },
-      badge: { style: "exlibris", code: "TEATRO VENEZIA" }
+      border: { style: "none", finish: "ink", color: "#6b1927" },
+      motif: { key: "knot", x: 0.43, y: 0.34, scale: 0.88, finish: "ink", color: "#701b29" },
+      badge: { style: "exlibris", code: "TEATRO VENEZIA" },
+      texts: {
+        "*": { finish: "ink", color: "#3b121b", width: 0.66 },
+        "back-title": { finish: "ink", color: "#5e1522", width: 0.66 },
+        "back-imprint": { finish: "ink", color: "#6b1927", x: 0.76, width: 0.5 }
+      }
     },
     details: {
       edge: { style: "tinted", color: "#701b29" },
@@ -972,23 +1010,28 @@ export const PRESETS = [
     tags: ["Denim", "Rounded", "Elastic band"],
     specimen: { en: "Field Log", zh: "丹宁行记", authorEn: "No. 14", authorZh: "行旅十四" },
     material: { kind: "denim", color: "#324e73" },
-    foil: { preset: "copper", color: "#f49b62", second: "#f6e8ce", texture: "brushed" },
+    foil: { preset: "copper", color: "#f6a46c", second: "#f7ead2", texture: "brushed" },
     layout: "editorial",
     motif: "compass",
-    border: "corners",
+    border: "none",
     frontOverrides: {
-      motif: { x: 0.45, y: 0.37, scale: 1.1 },
+      motif: { x: 0.44, y: 0.38, scale: 1.1 },
       texts: {
-        title: { font: "grotesk", size: 74, weight: 600, width: 0.72 },
+        title: { font: "grotesk", size: 74, weight: 600, width: 0.7 },
         series: { font: "plexmono" },
-        author: { font: "plexmono", x: 0.8 },
+        author: { font: "plexmono", x: 0.76 },
         subtitle: { font: "plexmono", leaf: "second" }
       }
     },
     spine: { style: "rules", emblem: "diamond" },
     back: {
-      motif: { key: "compass", x: 0.72, y: 0.32, scale: 0.85 },
-      badge: { style: "edition", code: "SELVEDGE NO. 14", price: "FIELD EDITION" }
+      motif: { key: "compass", x: 0.68, y: 0.34, scale: 0.85 },
+      badge: { style: "edition", code: "SELVEDGE NO. 14", price: "FIELD EDITION" },
+      texts: {
+        "*": { x: 0.25, width: 0.65 },
+        "back-author": { x: 0.252, width: 0.65 },
+        "back-imprint": { x: 0.91, width: 0.55 }
+      }
     },
     details: {
       edge: { style: "tinted", color: "#b8542e" },
@@ -1006,7 +1049,7 @@ export const PRESETS = [
     },
     stamp: { relief: "deboss", depth: 0.5 },
     wear: { scuff: 0.1, fade: 0.06 },
-    interior: { paper: "kraft", ink: "navy", bodyFont: "plexmono", headingFont: "grotesk", chapterStyle: "numeral" },
+    interior: { paper: "kraft", ink: "blue", bodyFont: "plexmono", headingFont: "grotesk", chapterStyle: "numeral" },
     palette: palette("#2e4461", "#1e2f45", "#eef2f6", "#f2f4f6", "#b2c3d8", "#3b2216", "#1a0e08", "#f7dbc2", "#7898be")
   },
   {
@@ -1081,11 +1124,11 @@ export const PRESETS = [
     tags: ["Signature", "Copper foil", "Double ribbon"],
     specimen: { en: "The Atelier", zh: "群青工坊", authorEn: "Folio Press", authorZh: "制书工坊" },
     material: { kind: "cloth", color: "#162640" },
-    foil: { preset: "copper", color: "#e48854", second: "#f0dcaf", texture: "polished" },
+    foil: { preset: "copper", color: "#ee965e", second: "#f5e3bc", texture: "polished" },
     layout: "classic",
     motif: "brackets",
     border: "double",
-    pattern: { key: "pinstripe", finish: "blind", scale: 1.0, opacity: 0.34 },
+    pattern: { key: "pinstripe", finish: "blind", scale: 1.0, opacity: 0.28 },
     frontOverrides: {
       texts: {
         series: { leaf: "second" },
@@ -1188,6 +1231,7 @@ export const PRESETS = [
     frontOverrides: {
       onlay: {
         show: true, mode: "inlay", shape: "rect", kind: "acrylic", border: true,
+        borderFinish: "ink", borderColor: "#183a50",
         color: "#c8dfec", x: 0.5, y: 0.425, width: 0.66, height: 0.46
       },
       border: { finish: "ink", color: "#132c3d", inset: 0.045 },
@@ -1203,7 +1247,12 @@ export const PRESETS = [
     back: {
       border: { style: "single", inset: 0.045, finish: "ink", color: "#132c3d" },
       motif: { key: "orbits", x: 0.5, y: 0.34, scale: 0.96, finish: "ink", color: "#163549" },
-      badge: { style: "isbn", code: "978-3-7757-5018-9", price: "€64" }
+      badge: { style: "isbn", code: "978-3-7757-5018-9", price: "€64" },
+      texts: {
+        "*": { finish: "ink", color: "#102432" },
+        "back-author": { finish: "ink", color: "#1f4259" },
+        "back-imprint": { finish: "ink", color: "#1f4259" }
+      }
     },
     details: {
       edge: { style: "tinted", color: "#dce8ef" },
@@ -1226,11 +1275,11 @@ export const PRESETS = [
     tags: ["Klein cobalt", "Astrolabe", "Silver gilt"],
     specimen: { en: "Uranometria", zh: "钴蓝星盘", authorEn: "J. Bayer", authorZh: "拜耳" },
     material: { kind: "cloth", color: "#1538a8" },
-    foil: { preset: "silver", color: "#ebf5fd", second: "#f2cc74", texture: "polished" },
+    foil: { preset: "silver", color: "#eef7ff", second: "#f4d27c", texture: "polished" },
     layout: "plate",
     motif: "astrolabe",
     border: "beaded",
-    pattern: { key: "celestial", finish: "blind", scale: 1.08, opacity: 0.8 },
+    pattern: { key: "celestial", finish: "blind", scale: 1.08, opacity: 0.42 },
     frontOverrides: {
       motif: { scale: 1.48, y: 0.55 },
       texts: {
@@ -1252,7 +1301,7 @@ export const PRESETS = [
     },
     structure: { trim: "standard", bulk: 1.06 },
     stamp: { relief: "deboss", depth: 0.56 },
-    interior: { paper: "grey", ink: "navy", bodyFont: "garamond", headingFont: "playfair", chapterStyle: "ornament" },
+    interior: { paper: "grey", ink: "blue", bodyFont: "garamond", headingFont: "playfair", chapterStyle: "ornament" },
     palette: palette("#142b82", "#0b1a56", "#dceaf4", "#f3f6f8", "#b5c9ec", "#3b2117", "#1a0d08", "#e7f0f7", "#6389e0")
   },
   {
@@ -1263,11 +1312,11 @@ export const PRESETS = [
     tags: ["Spectral foil", "Lunar phases", "Obsidian paper"],
     specimen: { en: "Borealis", zh: "极光月相", authorEn: "N. Lind", authorZh: "林德" },
     material: { kind: "buckram", color: "#101829" },
-    foil: { preset: "holo", color: "#e8f2fc", metalness: 0.96, roughness: 0.16, iridescence: 0.92, second: "#f2d692", texture: "polished" },
+    foil: { preset: "holo", color: "#eef6ff", metalness: 0.96, roughness: 0.15, iridescence: 0.94, second: "#f5dc9b", texture: "polished" },
     layout: "plate",
     motif: "moon",
     border: "rounded",
-    pattern: { key: "contour", finish: "blind", scale: 1.48, opacity: 0.65 },
+    pattern: { key: "contour", finish: "blind", scale: 1.48, opacity: 0.34 },
     frontOverrides: {
       border: { inset: 0.052 },
       motif: { x: 0.5, y: 0.565, scale: 1.32 },
@@ -1303,11 +1352,11 @@ export const PRESETS = [
     tags: ["Velvet", "Art Deco", "Rose clasp"],
     specimen: { en: "Nocturne Rose", zh: "丝绒蔷薇", authorEn: "C. Rossetti", authorZh: "罗塞蒂" },
     material: { kind: "velvet", color: "#451842" },
-    foil: { preset: "rose", color: "#f8c9c2", second: "#ecc87d", texture: "polished" },
+    foil: { preset: "rose", color: "#fad0c9", second: "#f2d288", texture: "polished" },
     layout: "monument",
     motif: "rose",
     border: "deco",
-    pattern: { key: "damask", finish: "blind", scale: 1.08, opacity: 0.72 },
+    pattern: { key: "damask", finish: "blind", scale: 1.12, opacity: 0.3 },
     frontOverrides: {
       motif: { y: 0.215, scale: 0.72 },
       texts: {
@@ -1322,7 +1371,6 @@ export const PRESETS = [
     },
     details: {
       edge: { style: "gilt", color: "#eab8ae" },
-      corners: "scalloped",
       endpaper: { color: "#52254d", pattern: "damask" },
       ribbon: { show: true, color: "#eab8ae", double: true, second: "#ecc87d" },
       headband: { color: "#451842", striped: true, second: "#f8c9c2" }
@@ -1344,10 +1392,10 @@ export const PRESETS = [
     tags: ["Snakeskin", "Octagon inlay", "Iron clasp"],
     specimen: { en: "Arcana", zh: "铜绿秘卷", authorEn: "Paracelsus", authorZh: "帕拉塞尔苏斯" },
     material: { kind: "snakeskin", color: "#152a26" },
-    foil: { preset: "verdigris", color: "#78ceb6", metalness: 0.84, roughness: 0.3, second: "#ecc772", texture: "brushed" },
+    foil: { preset: "verdigris", color: "#82d6be", metalness: 0.86, roughness: 0.28, second: "#f2cf7c", texture: "brushed" },
     layout: "crest",
     motif: "eye",
-    border: "lozenge",
+    border: "fillets",
     frontOverrides: {
       onlay: {
         show: true, mode: "inlay", shape: "octagon", kind: "leather", border: true,
@@ -1361,7 +1409,7 @@ export const PRESETS = [
     },
     spine: { style: "artdeco", emblem: "diamond" },
     back: {
-      border: { style: "lozenge", inset: 0.055, finish: "foil" },
+      border: { style: "fillets", inset: 0.055, finish: "foil" },
       motif: { key: "astrolabe", x: 0.5, y: 0.35, scale: 0.94, leaf: "second" },
       badge: { style: "edition", code: "ARCANA · VII", price: "OBSIDIAN PRESS" }
     },
