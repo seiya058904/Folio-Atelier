@@ -212,7 +212,7 @@ const ZH = {
   "Second foil": "第二种箔", "Zoom": "缩放", "Paste paper": "糊染纸", "Contour map": "等高线地图",
   "Used for everything stamped in foil on the boards and spine. Give any element the finish Second foil to stamp it in a second colour.": "封面、封底和书脊上所有烫箔的元素都用它。把任一元素的工艺设为“第二种箔”，就用第二种颜色烫印。",
   "Board corners": "书角", "Square": "直角", "Metal clasp": "金属搭扣", "Clasp metal": "搭扣金属",
-  "Brass": "黄铜", "Blackened iron": "黑铁", "Pocket and slipcase": "内袋与书匣",
+  "Brass": "黄铜", "Iron": "黑铁", "Blackened iron": "黑铁", "Pocket and slipcase": "内袋与书匣",
   "A paper pocket inside the front board, and a case that keeps the book on the shelf. The book slides out of it when you open it.": "封面内侧的纸袋，以及在书架上收纳书本的书匣。翻开时，书会从书匣里滑出。",
   "Inside pocket": "内袋", "Slipcase": "书匣", "Slipcase colour": "书匣颜色", "When on, the walls and the light take their colours from the book in view.": "打开后，墙面和光线会采用眼前这本书的配色。",
   "Lighting": "光线", "Studio": "工作室", "Morning": "清晨", "Golden hour": "黄昏金光", "Night": "夜晚台灯",
@@ -294,7 +294,7 @@ const ZH = {
   "Page edges": "书口",
   "Gilding and staining show on the three trimmed edges of the block.": "烫金和染色会出现在书芯的三个切口上。",
   "Natural": "原色", "Gilt": "烫金", "Stained": "染色", "Ombré": "渐变",
-  "Leaf": "金箔", "Stain": "染色", "Sprinkle": "喷点",
+  "Leaf": "金箔", "Stain": "染色", "Sprinkle": "喷点", "Foliage": "叶色",
   "Corner pieces": "包角",
   "Metal corners in the book's foil, on the two outer corners of each board.": "书壳外侧两角的金属包角，颜色跟随烫箔。",
   "Corners": "包角", "Engraved": "雕花",
@@ -517,7 +517,7 @@ const ZH = {
   "Plum velvet · rose gold · Art Deco spine · rose clasp": "梅紫丝绒 · 玫瑰金箔 · 装饰艺术书脊 · 玫瑰金扣",
   "Emerald snakeskin · octagon inlay · verdigris patina · iron clasp": "墨绿蛇纹皮 · 八角平嵌 · 铜绿箔 · 黑铁搭扣",
 
-  "5 raised bands": "五道凸筋", "Twin clasps": "黄铜双扣", "Shield inlay": "盾形嵌饰",
+  "5 raised bands": "五道凸筋", "Five raised bands": "五道凸筋", "Twin clasps": "黄铜双扣", "Shield inlay": "盾形嵌饰",
   "Brass clasp": "黄铜搭扣", "Half leather": "半皮装", "Urushi lacquer": "手工大漆",
   "Red under gold": "赤底烫金", "Asanoha stitch": "麻叶线装", "Silk inlay": "真丝平嵌",
   "Gilt edges": "烫金书口", "Double ribbon": "双书签带", "Kikko stitch": "龟甲线装",
@@ -561,7 +561,7 @@ export function t(text, vars) {
   if (lang === "zh") {
     const found = ZH[result];
     if (found !== undefined) result = found;
-    else if (/[A-Za-z]{2}/.test(result)) missing.add(result);
+    else if (/[A-Za-z]{2}/.test(result) && !/^#[0-9a-f]{3,8}$/i.test(result)) missing.add(result);
   }
   if (vars) result = result.replace(/\{(\w+)\}/g, (match, name) => (name in vars ? vars[name] : match));
   return result;

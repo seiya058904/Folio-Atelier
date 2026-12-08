@@ -64,8 +64,8 @@ const EDGE_SHORT = {
   tinted: "Stained",
   sprinkled: "Sprinkled",
   marbled: "Marbled",
+  paste: "Paste paper",
   ombre: "Ombr\u00e9",
-  foreedge: "Fore-edge painting",
   botanical: "Botanical"
 };
 

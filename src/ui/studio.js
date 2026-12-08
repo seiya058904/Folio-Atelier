@@ -264,6 +264,7 @@ export function createStudioUi({ store, engine, audio }) {
 
   function setTab(next, { focusView = true } = {}) {
     setShareMenu(false);
+    if (next !== "structure") engine.setCasePreview?.(false);
     if (next === tab && currentPane) {
       if (focusView) applyTabView();
       return;
@@ -1336,7 +1337,10 @@ export function createStudioUi({ store, engine, audio }) {
   function structureTab() {
     const current = book();
     const structure = () => book().structure;
-    const change = (mutate, key = null, rerender = false) => edit(() => mutate(structure()), ["details"], { key, rerender });
+    const change = (mutate, key = null, rerender = false, { keepCase = false } = {}) => {
+      if (!keepCase) engine.setCasePreview?.(false);
+      edit(() => mutate(structure()), ["details"], { key, rerender });
+    };
     return [
       group("Format", "The size of the book and the thickness of its text block.",
         segmented({
@@ -1389,23 +1393,46 @@ export function createStudioUi({ store, engine, audio }) {
       group("Pocket and slipcase", "A paper pocket inside the front board, and a case that keeps the book on the shelf. The book slides out of it when you open it.",
         toggle({
           label: "Inside pocket", value: current.structure.pocket.show,
-          onChange: (value) => change((target) => { target.pocket.show = value; }, null, true)
+          onChange: (value) => {
+            change((target) => { target.pocket.show = value; }, null, true);
+            if (value) {
+              engine.setReadingOpen(true);
+              engine.focusView("pages");
+            }
+          }
         }),
         current.structure.pocket.show ? toggle({
           label: "Insert card", value: current.structure.pocket.card !== false,
-          onChange: (value) => change((target) => { target.pocket.card = value; })
+          onChange: (value) => {
+            change((target) => { target.pocket.card = value; });
+            engine.setReadingOpen(true);
+            engine.focusView("pages");
+          }
         }) : null,
         toggle({
           label: "Slipcase", value: current.structure.slipcase.show,
-          onChange: (value) => change((target) => { target.slipcase.show = value; }, null, true)
+          onChange: (value) => {
+            if (value && engine.pageState.open) engine.setReadingOpen(false);
+            change((target) => { target.slipcase.show = value; }, null, true, { keepCase: true });
+            engine.setCasePreview?.(value);
+            if (value) engine.focusView("front");
+          }
         }),
         current.structure.slipcase.show ? toggle({
           label: "Slipcase label", value: current.structure.slipcase.label !== false,
-          onChange: (value) => change((target) => { target.slipcase.label = value; })
+          onChange: (value) => {
+            if (engine.pageState.open) engine.setReadingOpen(false);
+            change((target) => { target.slipcase.label = value; }, null, false, { keepCase: true });
+            engine.setCasePreview?.(true);
+          }
         }) : null,
         current.structure.slipcase.show ? colorField({
           label: "Slipcase colour", value: current.structure.slipcase.color, swatches: CLOTH_COLORS,
-          onInput: (value) => change((target) => { target.slipcase.color = value; }, "slipcase-color")
+          onInput: (value) => {
+            if (engine.pageState.open) engine.setReadingOpen(false);
+            change((target) => { target.slipcase.color = value; }, "slipcase-color", false, { keepCase: true });
+            engine.setCasePreview?.(true);
+          }
         }) : null
       )
     ];
@@ -1442,10 +1469,10 @@ export function createStudioUi({ store, engine, audio }) {
           label: "Gilded frame", value: current.spine.label.framed !== false,
           onChange: (value) => edit(() => { spine().label.framed = value; }, ["spine"])
         }) : null,
-        colorField({
+        current.spine.label?.show ? colorField({
           label: "Label colour", value: current.spine.label.color, swatches: LABEL_COLORS,
-          onInput: (value) => edit(() => { spine().label.color = value; spine().label.show = true; }, ["spine"], { key: "spine-label" })
-        })
+          onInput: (value) => edit(() => { spine().label.color = value; }, ["spine"], { key: "spine-label" })
+        }) : null
       ),
       letteringGroup("spine", "Long titles shrink to fit. Chinese, Japanese and Korean titles are set upright.")
     ];
@@ -1519,12 +1546,13 @@ export function createStudioUi({ store, engine, audio }) {
     const edgeColour = h("div");
     const paintEdge = () => {
       const style = details().edge.style;
-      const fixedEdge = ["plain", "foreedge", "gilt_crimson", "botanical"].includes(style);
+      const fixedEdge = style === "plain";
+      const metalLeaf = ["gilt", "gauffered", "gilt_crimson"].includes(style);
       edgeColour.replaceChildren(fixedEdge ? "" : colorField({
-        label: ["gilt", "gauffered"].includes(style) ? "Leaf" : style === "sprinkled" ? "Sprinkle" : "Stain",
+        label: metalLeaf ? "Leaf" : style === "sprinkled" ? "Sprinkle" : style === "botanical" ? "Foliage" : "Stain",
         value: details().edge.color,
         swatches: EDGE_COLORS,
-        metal: ["gilt", "gauffered"].includes(style),
+        metal: metalLeaf,
         onInput: (value) => edit(() => { details().edge.color = value; }, ["details"], { key: "edge-color" })
       }));
     };
@@ -1537,8 +1565,11 @@ export function createStudioUi({ store, engine, audio }) {
           label: "Finish", value: current.details.edge.style, options: EDGE_STYLES,
           onChange: (value) => {
             edit(() => {
+              const prev = details().edge.style;
               details().edge.style = value;
-              if (value === "gilt" || value === "gauffered") details().edge.color = "#d9b25f";
+              const metallic = ["gilt", "gauffered", "gilt_crimson"];
+              if (metallic.includes(value) && !metallic.includes(prev)) details().edge.color = "#d9b25f";
+              if (value === "botanical") details().edge.color = "#3b5e42";
               if (value === "tinted") details().edge.color = "#c6532f";
             }, ["details"]);
             paintEdge();
@@ -1557,7 +1588,7 @@ export function createStudioUi({ store, engine, audio }) {
           label: "Sew the binding", value: Boolean(current.details.stitch.show),
           onChange: (value) => edit(() => { details().stitch.show = value; }, boards, { rerender: true })
         }),
-        row(
+        current.details.stitch.show ? row(
           segmented({
             label: "Holes", value: String(current.details.stitch.holes),
             options: [{ id: "4", label: "Four" }, { id: "6", label: "Six" }],
@@ -1572,11 +1603,11 @@ export function createStudioUi({ store, engine, audio }) {
             ],
             onChange: (value) => edit(() => { details().stitch.pattern = value; }, boards)
           })
-        ),
-        colorField({
+        ) : null,
+        current.details.stitch.show ? colorField({
           label: "Thread", value: current.details.stitch.color, swatches: THREAD_COLORS,
           onInput: (value) => edit(() => { details().stitch.color = value; }, boards, { key: "stitch-color" })
-        })
+        }) : null
       ),
       group("Endpapers", "The sheets pasted inside the boards \u2014 open the cover to see them.",
         select({
@@ -1596,19 +1627,19 @@ export function createStudioUi({ store, engine, audio }) {
       group("Ribbon & headbands", null,
         h("div", { class: "toggles" },
           toggle({
-            label: "Ribbon marker", value: current.details.ribbon.show,
-            onChange: (value) => edit(() => { details().ribbon.show = value; }, ["details"])
+            label: "Ribbon marker", value: current.details.ribbon.show !== false,
+            onChange: (value) => edit(() => { details().ribbon.show = value; }, ["details"], { rerender: true })
           }),
-          toggle({
+          current.details.ribbon.show !== false ? toggle({
             label: "Second ribbon", value: Boolean(current.details.ribbon.double),
             onChange: (value) => edit(() => { details().ribbon.double = value; }, ["details"], { rerender: true })
-          })
+          }) : null
         ),
-        colorField({
+        current.details.ribbon.show !== false ? colorField({
           label: "Ribbon", value: current.details.ribbon.color, swatches: EDGE_COLORS,
           onInput: (value) => edit(() => { details().ribbon.color = value; }, ["details"], { key: "ribbon-color" })
-        }),
-        current.details.ribbon.double ? colorField({
+        }) : null,
+        current.details.ribbon.show !== false && current.details.ribbon.double ? colorField({
           label: "Second ribbon colour", value: current.details.ribbon.second, swatches: EDGE_COLORS,
           onInput: (value) => edit(() => { details().ribbon.second = value; }, ["details"], { key: "ribbon-second" })
         }) : null,

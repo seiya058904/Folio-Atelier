@@ -44,7 +44,7 @@ export const CLASP_METALS = [
   { id: "copper", label: "Copper", color: "#c87046" },
   { id: "rose", label: "Rose gold", color: "#dfb0a4" },
   { id: "silver", label: "Silver", color: "#c9ccd1" },
-  { id: "iron", label: "Blackened iron", color: "#3a3936" }
+  { id: "iron", label: "Iron", color: "#3a3936" }
 ];
 
 export const PAGE_TYPES = [

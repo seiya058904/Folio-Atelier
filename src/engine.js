@@ -1731,6 +1731,7 @@ function setReadingOpen(open, shouldAnnounce = true) {
   flushLeafQueue();
   if (open) flushPageRefresh();
   readingOpen = open;
+  if (readingOpen) casePreviewTarget = 0;
   audio.playCue(readingOpen ? "open" : "close");
   if (!readingOpen) {
     currentSpread = 0;
@@ -2188,6 +2189,19 @@ function onWheel(event) {
 /* Shelf <-> detail                                                    */
 /* ------------------------------------------------------------------ */
 
+let casePreview = 0;
+let casePreviewTarget = 0;
+let closingCaseStart = 0;
+
+function setCasePreview(show) {
+  casePreviewTarget = show ? 1 : 0;
+  if (reducedMotion && mode === "detail" && activeBook) {
+    casePreview = !readingOpen && !photoMode && activeBook.data.structure?.slipcase?.show ? casePreviewTarget : 0;
+    activeBook.setCase(casePreview);
+  }
+  requestFrame();
+}
+
 function openDetail(origin = null) {
   if (mode !== "hero" || !books[selectedIndex]) return;
   // A finder jump can be opened before the spring has reached its target.
@@ -2198,6 +2212,9 @@ function openDetail(origin = null) {
   audio.playCue("select");
   mode = "opening";
   transitionTime = 0;
+  casePreview = 0;
+  casePreviewTarget = 0;
+  closingCaseStart = 0;
   currentViewName = "front";
   readingOpen = false;
   detailBookHovered = false;
@@ -2261,6 +2278,7 @@ function finishOpening() {
   controls.enableDamping = !reducedMotion;
   controls.update();
   experience.classList.remove("is-opening");
+  activeBook.setCase(0);
   activeBook.setRibbonShelfRest?.(0);
   updateShadowFrustum(true);
   emit("onMode", mode, activeBook.data);
@@ -2279,10 +2297,14 @@ function finishOpening() {
 }
 
 function closeDetail() {
-  if (mode !== "detail") return;
+  if (mode !== "detail" && mode !== "opening") return;
+  const interruptingOpening = mode === "opening";
   // The flight home shuts the book by itself: no separate close on the way.
   if (photoMode) setPhotoMode(false);
   if (readingMode) setReadingMode(false, { restore: false });
+  closingCaseStart = interruptingOpening ? 1 - clamp(transitionTime / 0.35, 0, 1) : casePreview;
+  casePreview = 0;
+  casePreviewTarget = 0;
   audio.playCue(readingOpen ? "close" : "select", {
     gain: readingOpen ? 1 : 0.72
   });
@@ -2308,7 +2330,7 @@ function closeDetail() {
   closingMotionPosition.copy(activeBook.motion.position);
   closingMotionQuaternion.copy(activeBook.motion.quaternion);
   closingCameraPosition.copy(camera.position);
-  closingCameraTarget.copy(controls.target);
+  closingCameraTarget.copy(interruptingOpening ? transitionCameraTarget : controls.target);
   closingShelfPosition.copy(shelfStage.position);
   closingViewOffsetX = currentViewOffsetX;
   transitionCameraTarget.copy(closingCameraTarget);
@@ -2356,6 +2378,9 @@ function finishClosing() {
   activeBook.motion.scale.setScalar(1);
   activeBook.releaseSwaps();
   activeBook.setResolution(quality.shelf);
+  casePreview = 0;
+  casePreviewTarget = 0;
+  closingCaseStart = 0;
   activeBook.setCase(1);
   controls.target.copy(shelfCameraTarget);
   mode = "hero";
@@ -2523,6 +2548,13 @@ function frame(time) {
       activeBook.motion.rotation.y = damp(activeBook.motion.rotation.y, targetRy, 8.5, delta);
     }
     if (activeBook.stepSwaps(delta)) motion = true;
+    const wantedCase = !readingOpen && !photoMode && activeBook.data.structure?.slipcase?.show ? casePreviewTarget : 0;
+    if (Math.abs(casePreview - wantedCase) > 0.001) {
+      casePreview = reducedMotion ? wantedCase : damp(casePreview, wantedCase, 8.5, delta);
+      if (Math.abs(casePreview - wantedCase) < 0.002) casePreview = wantedCase;
+      activeBook.setCase(casePreview);
+      motion = true;
+    }
     const targetInspectScale = getInspectScale();
     if (Math.abs(activeBook.root.scale.x - targetInspectScale) > 0.001) {
       const nextScale = reducedMotion ? targetInspectScale : damp(activeBook.root.scale.x, targetInspectScale, 10, delta);
@@ -3153,7 +3185,7 @@ function onKeyDown(event) {
   const typing = isTyping(event.target);
 
   if (readingMode) rouse();
-  if (event.key === "Escape" && mode === "detail") {
+  if (event.key === "Escape" && (mode === "detail" || mode === "opening")) {
     event.preventDefault();
     if (typing) event.target.blur();
     else if (photoMode) setPhotoMode(false);
@@ -3472,6 +3504,7 @@ export const engine = {
   setPhotoMode,
   setPhotoAngle,
   setPhotoBackdrop,
+  setCasePreview,
   get photoMode() { return photoMode; },
   get view() { return currentViewName; },
   resetView: resetInspectionView,
@@ -4801,7 +4834,7 @@ function updateTransition(delta) {
     );
     applyClosingPose(transitionTime);
     // ...and slides back in as it lands; ribbon lays gracefully onto the shelf board.
-    activeBook.setCase(clamp((transitionTime - 0.65) / 0.35, 0, 1));
+    activeBook.setCase(lerp(closingCaseStart, 1, clamp((transitionTime - 0.65) / 0.35, 0, 1)));
     activeBook.setRibbonShelfRest?.(smootherstep(clamp((transitionTime - 0.45) / 0.55, 0, 1)));
     updatePaginatedBook(activeBook, delta, 0);
     if (transitionTime >= 1) finishClosing();
