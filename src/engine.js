@@ -2744,13 +2744,28 @@ function renderFrame() {
 
 let lastCapture = null;
 
-/** The view as it is now, as a PNG. */
+/** The view as it is now, as a centered full-resolution PNG. */
 function capturePicture() {
-  if (!renderer) return Promise.resolve(null);
+  if (!renderer || !camera) return Promise.resolve(null);
+  const savedScale = renderScale;
+  const savedView = camera.view ? { ...camera.view } : null;
+  const recenter = mode === "detail" && !photoMode && savedView?.enabled;
+  if (savedScale !== 1) applyRenderScale(1);
+  if (recenter) {
+    camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+  }
   shadowHold = Math.max(shadowHold, 1);
   renderFrame();
-  // The drawing buffer is read in the same task as the render.
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  // The drawing buffer is read in the same task as the render before restoring live state.
+  const blobPromise = new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (recenter) {
+    camera.setViewOffset(savedView.fullWidth, savedView.fullHeight, savedView.offsetX, savedView.offsetY, savedView.width, savedView.height);
+    camera.updateProjectionMatrix();
+  }
+  if (savedScale !== 1) applyRenderScale(savedScale);
+  if (recenter || savedScale !== 1) renderFrame();
+  return blobPromise;
 }
 
 const STUDIO_BACKDROPS = {
@@ -2993,59 +3008,75 @@ function captureTurntable({ frames = 36, size = 360 } = {}) {
   if (!activeBook || mode !== "detail" || !renderer) return [];
   const rig = activeBook;
   const start = rig.root.rotation.y;
-  // Crop to the sphere the book sweeps as it turns (an open book is wide).
-  const pivot = new THREE.Vector3();
-  rig.root.getWorldPosition(pivot);
-  const box = new THREE.Box3();
-  rig.motion.updateWorldMatrix(true, true);
-  rig.motion.traverseVisible((object) => {
-    if (object.isMesh && !object.layers.isEnabled(HIT_LAYER)) box.expandByObject(object, false);
-  });
-  // Turning about the vertical axis, the book sweeps a circle in plan.
-  let swing = 0;
-  [box.min.x, box.max.x].forEach((x) => [box.min.z, box.max.z].forEach((z) => {
-    swing = Math.max(swing, Math.hypot(x - pivot.x, z - pivot.z));
-  }));
-  const reach = Math.max(swing, (box.max.y - box.min.y) * 0.5);
-  const centre = new THREE.Vector3(pivot.x, (box.min.y + box.max.y) * 0.5, pivot.z);
-  // Step the camera back along its line of sight until that sphere fits.
+  const savedScale = renderScale;
+  const savedView = camera.view ? { ...camera.view } : null;
   const savedCamera = camera.position.clone();
-  const forward = camera.getWorldDirection(new THREE.Vector3());
-  const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
-  const fit = (reach * 1.12) / Math.tan(Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect))) + swing * 2;
-  const distance = camera.position.distanceTo(centre);
-  if (fit > distance) {
-    camera.position.copy(centre).addScaledVector(forward, -fit);
-    camera.updateMatrixWorld();
+  if (savedScale !== 1) applyRenderScale(1);
+  if (savedView?.enabled) {
+    camera.clearViewOffset();
+    camera.updateProjectionMatrix();
   }
-  const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(reach);
-  const edge = centre.clone().add(right).project(camera);
-  // The near side of the turning book is closer to the camera, so larger.
-  const away = camera.position.distanceTo(centre);
-  const nearer = away / Math.max(0.1, away - swing);
-  centre.project(camera);
-  const radius = Math.abs(edge.x - centre.x) * 0.5 * canvas.width * nearer;
-  const side = clamp(radius * 2.08, 64, Math.min(canvas.width, canvas.height));
-  lastCapture = { reach, swing, fit, distance, radius, side, fov: camera.fov, zoom: camera.zoom, height: canvas.height };
-  const sx = clamp((centre.x + 1) * 0.5 * canvas.width - side / 2, 0, canvas.width - side);
-  const sy = clamp((1 - centre.y) * 0.5 * canvas.height - side / 2, 0, canvas.height - side);
-  const out = document.createElement("canvas");
-  out.width = size;
-  out.height = size;
-  const ctx = out.getContext("2d", { willReadFrequently: true });
   const result = [];
-  for (let index = 0; index < frames; index += 1) {
-    rig.root.rotation.y = start + (index / frames) * Math.PI * 2;
-    shadowHold = 1;
+  try {
+    // Crop to the sphere the book sweeps as it turns (an open book is wide).
+    const pivot = new THREE.Vector3();
+    rig.root.getWorldPosition(pivot);
+    const box = new THREE.Box3();
+    rig.motion.updateWorldMatrix(true, true);
+    rig.motion.traverseVisible((object) => {
+      if (object.isMesh && !object.layers.isEnabled(HIT_LAYER)) box.expandByObject(object, false);
+    });
+    // Turning about the vertical axis, the book sweeps a circle in plan.
+    let swing = 0;
+    [box.min.x, box.max.x].forEach((x) => [box.min.z, box.max.z].forEach((z) => {
+      swing = Math.max(swing, Math.hypot(x - pivot.x, z - pivot.z));
+    }));
+    const reach = Math.max(swing, (box.max.y - box.min.y) * 0.5);
+    const centre = new THREE.Vector3(pivot.x, (box.min.y + box.max.y) * 0.5, pivot.z);
+    // Step the camera back along its line of sight until that sphere fits.
+    const forward = camera.getWorldDirection(new THREE.Vector3());
+    const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
+    const fit = (reach * 1.12) / Math.tan(Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect))) + swing * 2;
+    const distance = camera.position.distanceTo(centre);
+    if (fit > distance) {
+      camera.position.copy(centre).addScaledVector(forward, -fit);
+      camera.updateMatrixWorld();
+    }
+    const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(reach);
+    const edge = centre.clone().add(right).project(camera);
+    // The near side of the turning book is closer to the camera, so larger.
+    const away = camera.position.distanceTo(centre);
+    const nearer = away / Math.max(0.1, away - swing);
+    centre.project(camera);
+    const radius = Math.abs(edge.x - centre.x) * 0.5 * canvas.width * nearer;
+    const side = clamp(radius * 2.08, 64, Math.min(canvas.width, canvas.height));
+    lastCapture = { reach, swing, fit, distance, radius, side, fov: camera.fov, zoom: camera.zoom, height: canvas.height };
+    const sx = clamp((centre.x + 1) * 0.5 * canvas.width - side / 2, 0, canvas.width - side);
+    const sy = clamp((1 - centre.y) * 0.5 * canvas.height - side / 2, 0, canvas.height - side);
+    const out = document.createElement("canvas");
+    out.width = size;
+    out.height = size;
+    const ctx = out.getContext("2d", { willReadFrequently: true });
+    for (let index = 0; index < frames; index += 1) {
+      rig.root.rotation.y = start + (index / frames) * Math.PI * 2;
+      shadowHold = 1;
+      renderFrame();
+      ctx.drawImage(canvas, sx, sy, side, side, 0, 0, size, size);
+      result.push(ctx.getImageData(0, 0, size, size));
+    }
+  } finally {
+    rig.root.rotation.y = start;
+    camera.position.copy(savedCamera);
+    camera.updateMatrixWorld();
+    if (savedView?.enabled) {
+      camera.setViewOffset(savedView.fullWidth, savedView.fullHeight, savedView.offsetX, savedView.offsetY, savedView.width, savedView.height);
+      camera.updateProjectionMatrix();
+    }
+    if (savedScale !== 1) applyRenderScale(savedScale);
+    shadowHold = 3;
     renderFrame();
-    ctx.drawImage(canvas, sx, sy, side, side, 0, 0, size, size);
-    result.push(ctx.getImageData(0, 0, size, size));
+    requestFrame();
   }
-  rig.root.rotation.y = start;
-  camera.position.copy(savedCamera);
-  camera.updateMatrixWorld();
-  shadowHold = 3;
-  requestFrame();
   return result;
 }
 

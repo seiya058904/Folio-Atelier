@@ -196,14 +196,22 @@ export function buildPdf(pages, { size = [420, 630], title = "Folio Atelier" } =
     }
     push("endobj\n");
   };
-  const ascii = (text) => text.replace(/[^\x20-\x7e]/g, "?").replace(/[()\\]/g, "\\$&");
+  const pdfString = (text) => {
+    const str = String(text || "");
+    if (/^[\x20-\x7e]*$/.test(str)) return `(${str.replace(/[()\\]/g, "\\$&")})`;
+    let hex = "FEFF";
+    for (let i = 0; i < str.length; i += 1) {
+      hex += str.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0");
+    }
+    return `<${hex}>`;
+  };
 
   push("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n");
   const [pageWidth, pageHeight] = size;
   const pageIds = pages.map((_, index) => 4 + index * 3);
   object(1, "<< /Type /Catalog /Pages 2 0 R >>");
   object(2, `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`);
-  object(3, `<< /Title (${ascii(title)}) /Producer (Folio Atelier) >>`);
+  object(3, `<< /Title ${pdfString(title)} /Producer (Folio Atelier) >>`);
   pages.forEach((page, index) => {
     const pageId = pageIds[index];
     const imageId = pageId + 1;

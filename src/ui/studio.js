@@ -2,7 +2,7 @@
 // Edits go through the store; the engine repaints the 3D book from the same
 // change event, so the model is always the thing you are looking at.
 
-import { FONTS, getFont, onFontsLoaded } from "../data/fonts.js";
+import { FONTS, ensureFonts, getFont, onFontsLoaded } from "../data/fonts.js";
 import {
   BINDING_STYLES,
   BORDERS,
@@ -37,7 +37,7 @@ import {
   secondFoilFor,
   isStarterPage
 } from "../state/schema.js";
-import { PAGE_INKS, PAGE_SIZE, paintPage } from "../textures/pages.js";
+import { PAGE_INKS, PAGE_SIZE, pageFontRuns, paginate, paintPage } from "../textures/pages.js";
 import {
   PHOTO_ANGLES,
   PHOTO_ASPECTS,
@@ -1224,7 +1224,18 @@ export function createStudioUi({ store, engine, audio }) {
   function sharePdf() {
     share("Printing the pages…", async () => {
       const current = book();
-      const flat = engine.pagination;
+      await Promise.race([
+        ensureFonts(pageFontRuns(current)),
+        new Promise((resolve) => setTimeout(resolve, 2500))
+      ]);
+      const flat = paginate(current);
+      const plateIds = [...new Set(flat.map((entry) => entry.image).filter(Boolean))];
+      if (plateIds.length) {
+        await Promise.all(plateIds.map((id) => new Promise((resolve) => {
+          if (getImage(id, resolve)) resolve();
+          else setTimeout(resolve, 2500);
+        })));
+      }
       const width = PAGE_SIZE.width * 2;
       const height = PAGE_SIZE.height * 2;
       const canvas = document.createElement("canvas");
@@ -1237,7 +1248,7 @@ export function createStudioUi({ store, engine, audio }) {
           toast(t("Printing page {n} of {total}…", { n: index + 1, total: flat.length }), 4000, { inplace: true });
         }
         paintPage(current, flat[index], index, target, () => {});
-        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92));
         pages.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width, height });
         // Yield briefly between pages so the progress indicator and UI stay alive.
         await new Promise((resolve) => setTimeout(resolve, 0));
