@@ -619,6 +619,24 @@ function createAtelierEnvironmentScene(preset) {
   fillPanel.lookAt(0, 1.5, 0);
   envScene.add(fillPanel);
 
+  // Graduated front-upper studio bounce reflector + catchlight brow so front-on
+  // metallic foil catches genuine luminous specular gradients instead of dark void.
+  const frontBounce = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 4.4), mat(preset.ceiling, preset.ceilingPower * 0.58));
+  frontBounce.position.set(-1.1, 3.2, 7.8);
+  frontBounce.lookAt(0, 1.2, 0);
+  envScene.add(frontBounce);
+
+  const frontBrow = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 1.35), mat(preset.key, preset.keyPower * 0.72));
+  frontBrow.position.set(-1.8, 5.4, 7.2);
+  frontBrow.lookAt(0, 1.2, 0);
+  envScene.add(frontBrow);
+
+  // Right-side fore-edge grazing strip — lights gilt/gauffered page edges & brass clasps
+  const foreStrip = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 6.4), mat(preset.key, preset.keyPower * 0.62));
+  foreStrip.position.set(8.6, 2.8, 0.4);
+  foreStrip.lookAt(0, 1.2, 0);
+  envScene.add(foreStrip);
+
   // Narrow raking rim strip (right-rear) — lights raised spine cords & metal corner bevels
   const rimStrip = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 6.8), mat(preset.rim, preset.rimPower));
   rimStrip.position.set(5.4, 4.2, -5.2);

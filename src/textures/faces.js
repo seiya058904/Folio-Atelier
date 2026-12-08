@@ -407,7 +407,7 @@ function drawCorners(ctx, style, width, height, hinge) {
   const left = hinge === "left";
   const x = left ? width : 0;
   const dir = left ? -1 : 1;
-  const leg = width * 0.17;
+  const leg = width * 0.118;
   ctx.save();
   ctx.fillStyle = "#ffffff";
   [[0, 1], [height, -1]].forEach(([y, dy]) => {

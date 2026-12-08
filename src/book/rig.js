@@ -365,7 +365,7 @@ function createCurvedHeadbandGeometry(depthSpan, bulge, radius = 0.0125) {
  * boards (`roundRadius > 0`) as well as `plain`, `scalloped`, and `filigree` cuts.
  */
 function createCornerCapGeometry(leg, boardThick, style = "plain", roundRadius = 0) {
-  const lip = 0.0028;
+  const lip = 0.0018;
   const innerLeg = leg * 0.58;
   const r = Math.min(roundRadius, leg * 0.42);
 
@@ -397,10 +397,10 @@ function createCornerCapGeometry(leg, boardThick, style = "plain", roundRadius =
       shape.closePath();
     }
     const g = new THREE.ExtrudeGeometry(shape, {
-      depth: lip * 0.72,
+      depth: lip * 0.68,
       bevelEnabled: true,
-      bevelThickness: 0.0009,
-      bevelSize: 0.0009,
+      bevelThickness: 0.00055,
+      bevelSize: 0.00055,
       bevelSegments: 2,
       curveSegments: 10
     });
@@ -908,9 +908,9 @@ function sharedGeometry() {
   if (shared.geometry) return shared.geometry;
   const d = DIM;
   const spineSpan = d.depth + d.board * 2.02;
-  const cornerPlain = createCornerCapGeometry(d.width * 0.165, d.board, "plain", 0);
-  const cornerScalloped = createCornerCapGeometry(d.width * 0.165, d.board, "scalloped", 0);
-  const cornerFiligree = createCornerCapGeometry(d.width * 0.165, d.board, "filigree", 0);
+  const cornerPlain = createCornerCapGeometry(d.width * 0.114, d.board, "plain", 0);
+  const cornerScalloped = createCornerCapGeometry(d.width * 0.114, d.board, "scalloped", 0);
+  const cornerFiligree = createCornerCapGeometry(d.width * 0.114, d.board, "filigree", 0);
   shared.geometry = {
     cover: new RoundedBoxGeometry(d.width, d.height, d.board, 2, d.coverRadius),
     pageBlock: createPageBlockGeometry(d.pageWidth, d.pageHeight, d.pageDepth, d.pageRadius),
@@ -939,9 +939,9 @@ const ROUND_CORNER = 0.04;
 function roundedGeometry() {
   if (shared.rounded) return shared.rounded;
   const d = DIM;
-  const cornerPlain = createCornerCapGeometry(d.width * 0.165, d.board, "plain", ROUND_CORNER);
-  const cornerScalloped = createCornerCapGeometry(d.width * 0.165, d.board, "scalloped", ROUND_CORNER);
-  const cornerFiligree = createCornerCapGeometry(d.width * 0.165, d.board, "filigree", ROUND_CORNER);
+  const cornerPlain = createCornerCapGeometry(d.width * 0.114, d.board, "plain", ROUND_CORNER);
+  const cornerScalloped = createCornerCapGeometry(d.width * 0.114, d.board, "scalloped", ROUND_CORNER);
+  const cornerFiligree = createCornerCapGeometry(d.width * 0.114, d.board, "filigree", ROUND_CORNER);
   shared.rounded = {
     cover: createRoundedBoardGeometry(d.width, d.height, d.board, ROUND_CORNER, d.coverRadius),
     surfaceFore: createFacePlaneGeometry(d.width - 0.006, d.height - 0.006, 0.0035, ROUND_CORNER - 0.0035, 1),
@@ -1218,7 +1218,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -1
   });
   const pageMaterial = physical({
-    color: 0xe7dfcf, map: paperFace, bumpMap: paperFace, bumpScale: 0.0014,
+    color: 0xffffff, map: paperFace, bumpMap: paperFace, bumpScale: 0.0014,
     roughness: 0.95, metalness: 0, sheen: 0.025, sheenRoughness: 1
   });
   const headbandMaterial = physical({
@@ -1232,7 +1232,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     clearcoat: 0.12, clearcoatRoughness: 0.38, side: THREE.DoubleSide
   });
   const sheetMaterial = () => withThrough(physical({
-    color: 0xeee6d7, map: paperFace, bumpMap: paperFace, bumpScale: 0.0012,
+    color: 0xffffff, map: paperFace, bumpMap: paperFace, bumpScale: 0.0012,
     roughness: 0.96, metalness: 0, sheen: 0.02, sheenRoughness: 1, side: THREE.FrontSide
   }));
 
@@ -1600,7 +1600,12 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     shared.caseWeave = getWeaveTexture().clone();
     shared.caseWeave.repeat.set(10, 14);
   }
-  const caseMaterial = physical({ roughness: 0.8, metalness: 0, sheen: 0.35, sheenRoughness: 0.7, map: shared.caseWeave });
+  const caseMaps = getMaterialMaps("buckram");
+  const caseMaterial = physical({
+    roughness: 0.88, metalness: 0, sheen: 0.28, sheenRoughness: 0.72,
+    map: shared.caseWeave, normalMap: caseMaps.normal, normalScale: new THREE.Vector2(0.45, 0.45),
+    roughnessMap: caseMaps.roughness
+  });
   const slipcase = new THREE.Group();
   slipcase.name = "slipcase";
   const casePanels = ["front", "back", "head", "tail", "fore"].map((name) => {
@@ -1627,27 +1632,50 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     if (key === caseLabelKey) return;
     caseLabelKey = key;
     const ctx = caseLabelCanvas.getContext("2d");
-    ctx.fillStyle = "#efe7d6";
+    // Warm laid rag paper ground with delicate chain lines & subtle edge shading
+    const paperGrad = ctx.createLinearGradient(0, 0, 512, 320);
+    paperGrad.addColorStop(0, "#f3ebda");
+    paperGrad.addColorStop(0.5, "#efe6d4");
+    paperGrad.addColorStop(1, "#e7dcc7");
+    ctx.fillStyle = paperGrad;
     ctx.fillRect(0, 0, 512, 320);
-    ctx.strokeStyle = "rgba(60, 40, 25, 0.55)";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(18, 18, 476, 284);
+    ctx.strokeStyle = "rgba(110, 88, 62, 0.07)";
     ctx.lineWidth = 1;
-    ctx.strokeRect(28, 28, 456, 264);
+    for (let y = 6; y < 320; y += 7) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(512, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(74, 52, 32, 0.16)";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 506, 314);
+    ctx.strokeStyle = "rgba(60, 40, 25, 0.56)";
+    ctx.lineWidth = 2.6;
+    ctx.strokeRect(18, 18, 476, 284);
+    ctx.strokeStyle = "rgba(60, 40, 25, 0.34)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(27, 27, 458, 266);
     ctx.fillStyle = "#2b2219";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    let size = 64;
+    let size = 60;
     ctx.font = `500 ${size}px "Cormorant Garamond", "Noto Serif SC", serif`;
-    while (size > 24 && ctx.measureText(title).width > 420) {
+    while (size > 24 && ctx.measureText(title).width > 410) {
       size -= 4;
       ctx.font = `500 ${size}px "Cormorant Garamond", "Noto Serif SC", serif`;
     }
-    ctx.fillText(title, 256, author ? 140 : 160);
+    ctx.fillText(title, 256, author ? 136 : 160);
     if (author) {
-      ctx.font = `400 26px "Cormorant Garamond", "Noto Serif SC", serif`;
+      ctx.strokeStyle = "rgba(94, 76, 58, 0.32)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(212, 182);
+      ctx.lineTo(300, 182);
+      ctx.stroke();
+      ctx.font = `400 25px "Cormorant Garamond", "Noto Serif SC", serif`;
       ctx.fillStyle = "#5e4c3a";
-      ctx.fillText(author, 256, 220);
+      ctx.fillText(author, 256, 218);
     }
     caseLabelTexture.needsUpdate = true;
   }
@@ -1669,7 +1697,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     if (hasSeal) { gapZ = Math.max(gapZ, 0.0155); }
     if (hasClasp) { gapZ = Math.max(gapZ, 0.0165); gapEdge = Math.max(gapEdge, 0.013); }
     const inner = (d.depth * bulk) * 0.5 + d.board + gapZ;
-    const left = -d.width * 0.5 - 0.004;
+    const left = -d.width * 0.5 + 0.006;
     const right = d.width * 0.5 + gapEdge;
     const top = d.height * 0.5 + gapEdge;
     const length = right - left;
@@ -1706,9 +1734,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     const hasCase = Boolean(rig.data.structure?.slipcase?.show);
     const shown = hasCase && amount > 0.002;
     slipcase.visible = shown;
-    // Tuck pen loop cleanly when the book is seated inside its slipcase so it never pierces the fore wall.
+    // Tuck pen loop & silk ribbons cleanly when seated inside a slipcase so they never pierce walls.
     const penWanted = Boolean(rig.data.structure?.penLoop?.show);
     penLoop.visible = penWanted && !(hasCase && amount > 0.22);
+    syncRibbonVisibility();
     if (!shown) return;
     const eased = amount * amount * (3 - 2 * amount);
     slipcase.position.x = (1 - eased) * d.width * 0.9;
@@ -1965,6 +1994,18 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   const alphaMaterials = [foilArt, spineFoilArt, backFoilArt];
   const fadeMaterials = [...opaqueMaterials, ...alphaMaterials, bandMaterial, claspMaterial, caseMaterial, caseLabelMaterial];
 
+  function syncRibbonVisibility() {
+    const opaque = rig.opacity >= 0.999;
+    const hasCase = Boolean(rig.data.structure?.slipcase?.show);
+    const inCase = hasCase && caseAmount > 0.12;
+    const spec = rig.data.details?.ribbon;
+    const show = opaque && !inCase && Boolean(spec && spec.show !== false);
+    const wasVisible = ribbon.visible || secondRibbon.visible;
+    ribbon.visible = show;
+    secondRibbon.visible = show && Boolean(spec?.double);
+    if (!wasVisible && show) updateRibbonGeometry(true);
+  }
+
   function setOpacity(value) {
     rig.opacity = value;
     const opaque = value >= 0.999;
@@ -1979,11 +2020,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     for (let i = 0; i < alphaMaterials.length; i += 1) {
       alphaMaterials[i].opacity = value;
     }
-    // While the boards are alpha-blended (depthWrite = false during shelf fade-in),
-    // hide internal silk ribbons so they never bleed through the front cover.
-    const showRibbons = opaque && Boolean(rig.data.details?.ribbon?.show);
-    ribbon.visible = showRibbons;
-    secondRibbon.visible = showRibbons && (rig.data.details?.ribbon?.count || 1) >= 2;
+    // While the boards are alpha-blended or seated inside a slipcase, hide silk ribbons.
+    syncRibbonVisibility();
     syncBandOpacity();
     syncCaseOpacity();
   }
@@ -2205,17 +2243,17 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     [foreEdgeMaterial, headTailEdgeMaterial].forEach((material) => {
       if (edge.style === "gilt" || edge.style === "gauffered") {
         material.color.set(edge.color || "#d9b25f");
-        material.metalness = 0.94;
-        material.roughness = 0.28;
-        material.envMapIntensity = 1.65;
+        material.metalness = edge.style === "gauffered" ? 0.92 : 0.94;
+        material.roughness = edge.style === "gauffered" ? 0.29 : 0.27;
+        material.envMapIntensity = 1.72;
         material.sheen = 0;
       } else if (edge.style === "gilt_crimson") {
-        // Traditional crimson under gold: warm gilded sheen over carmine red edge.
+        // Traditional Oxford red-under-gold: burnished gold leaf over deep carmine crevices.
         material.color.set(0xffffff);
-        material.metalness = 0.62;
-        material.roughness = 0.34;
-        material.envMapIntensity = 1.45;
-        material.sheen = 0.14;
+        material.metalness = 0.84;
+        material.roughness = 0.27;
+        material.envMapIntensity = 1.68;
+        material.sheen = 0.1;
       } else if (edge.style === "tinted") {
         material.color.set(edge.color || "#c6532f");
         material.metalness = 0;
@@ -2230,21 +2268,20 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
         material.sheen = 0.018;
       }
     });
-    // Harmonize page block bevel tint with edge finish & paper stock so corners stay seamless.
+    // Harmonize page block bevel tint with edge finish & paper stock without double-multiplying baked paperFace.
     if (edge.style === "gilt" || edge.style === "gauffered") {
       pageMaterial.color.set(mixHex(edge.color || "#d9b25f", "#c9a86a", 0.35));
     } else if (edge.style === "gilt_crimson") {
-      pageMaterial.color.set("#8f322a");
+      pageMaterial.color.set(mixHex(edge.color || "#d9b25f", "#8f261e", 0.42));
     } else if (edge.style === "tinted") {
       pageMaterial.color.set(edge.color || "#c6532f");
     } else {
-      pageMaterial.color.set(paperMeta.base || "#e7dfcf");
+      pageMaterial.color.set(0xffffff);
     }
 
-    ribbon.visible = spec.details.ribbon.show !== false;
     ribbonMaterial.color.set(spec.details.ribbon.color);
-    secondRibbon.visible = ribbon.visible && Boolean(spec.details.ribbon.double);
     secondRibbonMaterial.color.set(spec.details.ribbon.second || spec.details.ribbon.color);
+    syncRibbonVisibility();
     updateRibbonGeometry(true);
     const headband = spec.details.headband;
     const second = headband.striped ? headband.second || "#f3ece0" : mixHex(headband.color, "#000000", 0.22);

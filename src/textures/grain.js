@@ -79,32 +79,67 @@ export function paintGrain(ctx, width, height, kind, thread, seed, spine, flip, 
       ctx.fill();
     }
   } else if (look.thread === "scales") {
-    // Each scale is a little darker at its rim.
+    // Organic staggered diamond-oval scales with soft shadowed rim & subtle center sheen.
     const across = 26;
-    const down = 34;
-    ctx.lineWidth = 1.4;
+    const down = 32;
     for (let row = 0; row * down < height + down; row += 1) {
       for (let column = -1; column * across < width + across; column += 1) {
-        const x = column * across + (row % 2 ? across / 2 : 0);
-        ctx.strokeStyle = `rgba(0,0,0,${0.08 + random() * 0.08})`;
+        const x = column * across + (row % 2 ? across * 0.5 : 0) + (random() - 0.5) * 2.2;
+        const y = row * down + (random() - 0.5) * 1.8;
+        const rx = across * (0.43 + random() * 0.06);
+        const ry = down * (0.42 + random() * 0.06);
+        ctx.fillStyle = `rgba(255,255,255,${0.018 + random() * 0.024})`;
         ctx.beginPath();
-        ctx.ellipse(x, row * down, across * 0.48, down * 0.42, 0, 0, Math.PI * 2);
+        ctx.ellipse(x, y - ry * 0.12, rx * 0.55, ry * 0.44, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(0,0,0,${0.06 + random() * 0.065})`;
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+        ctx.moveTo(x, y - ry);
+        ctx.quadraticCurveTo(x + rx, y - ry * 0.18, x, y + ry);
+        ctx.quadraticCurveTo(x - rx, y - ry * 0.18, x, y - ry);
         ctx.stroke();
       }
     }
   } else if (look.thread === "wood") {
-    // Growth rings seen edge-on: long, wavy, darker lines.
-    for (let line = 0; line < width; line += 6 + random() * 14) {
-      ctx.strokeStyle = `rgba(60,30,10,${0.05 + random() * 0.1})`;
-      ctx.lineWidth = 0.8 + random() * 2.4;
+    // Quarter-sawn & cathedral veneer grain: layered flowing heartwood rings + fine timber pores.
+    const knots = [
+      { cx: width * (0.28 + random() * 0.2), cy: height * (0.25 + random() * 0.25), pull: 18 + random() * 14 },
+      { cx: width * (0.62 + random() * 0.2), cy: height * (0.58 + random() * 0.25), pull: 16 + random() * 14 }
+    ];
+    for (let line = -12; line < width + 12; line += 4.5 + random() * 9.5) {
+      const dark = random() > 0.28;
+      ctx.strokeStyle = dark
+        ? `rgba(48,22,8,${0.045 + random() * 0.09})`
+        : `rgba(255,232,196,${0.025 + random() * 0.04})`;
+      ctx.lineWidth = 0.65 + random() * 2.0;
       ctx.beginPath();
-      const wave = 4 + random() * 10;
+      const wave = 3 + random() * 7;
       const phase = random() * Math.PI * 2;
-      for (let y = 0; y <= height; y += 24) {
-        const x = line + Math.sin(y / 140 + phase) * wave;
+      for (let y = 0; y <= height; y += 18) {
+        let x = line + Math.sin(y / 135 + phase) * wave + Math.sin(y / 48 + phase * 1.7) * (wave * 0.2);
+        for (let k = 0; k < knots.length; k += 1) {
+          const dx = x - knots[k].cx;
+          const dy = (y - knots[k].cy) * 0.45;
+          const d2 = dx * dx + dy * dy + 2400;
+          x += (dx * knots[k].pull * 26) / d2;
+        }
         if (y) ctx.lineTo(x, y);
         else ctx.moveTo(x, y);
       }
+      ctx.stroke();
+    }
+    // Fine elongated wood pores running along the grain
+    const pores = Math.round(900 * area);
+    for (let p = 0; p < pores; p += 1) {
+      const px = random() * width;
+      const py = random() * height;
+      const plen = 4 + random() * 14;
+      ctx.strokeStyle = `rgba(38,18,6,${0.04 + random() * 0.07})`;
+      ctx.lineWidth = 0.5 + random() * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + (random() - 0.5) * 1.4, py + plen);
       ctx.stroke();
     }
   } else if (look.thread === "fibre") {

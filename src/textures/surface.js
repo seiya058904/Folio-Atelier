@@ -4,7 +4,7 @@
 // and shared by every book that uses the same material.
 
 import * as THREE from "three";
-import { clamp, hashSeed, seededRandom } from "../util.js";
+import { clamp, hashSeed, mixHex, seededRandom } from "../util.js";
 import { configureCanvasTexture, makeCanvas, paintContext } from "./gl.js";
 import { GRAIN_CACHE_PIXELS, paintGrain } from "./grain.js";
 
@@ -377,9 +377,9 @@ export const MATERIAL_LOOK = {
     clearcoat: 0.34, clearcoatRoughness: 0.32, thread: "wood"
   },
   acrylic: {
-    repeat: [1, 1.5], normal: 0.05, slope: 1, roughBase: 0.06, roughRange: 0.04,
-    roughness: 0.12, metalness: 0, sheen: 0, sheenRoughness: 1, sheenFromFoil: false,
-    clearcoat: 1, clearcoatRoughness: 0.04, thread: "none"
+    repeat: [1, 1.5], normal: 0.07, slope: 1, roughBase: 0.22, roughRange: 0.08,
+    roughness: 0.28, metalness: 0, sheen: 0.18, sheenRoughness: 0.42, sheenFromFoil: false,
+    clearcoat: 0.72, clearcoatRoughness: 0.14, thread: "none"
   },
   velvet: {
     repeat: [6, 9], normal: 0.3, slope: 1.3, roughBase: 0.9, roughRange: 0.1,
@@ -671,8 +671,24 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
     const canvas = makeCanvas(width, height);
     const ctx = canvas.getContext("2d");
     const random = seededRandom(hashSeed(`edge-${suffix}`));
-    ctx.fillStyle = "#dcd5c7";
+    ctx.fillStyle = variant === "gauffered"
+      ? "#efe6d2"
+      : variant === "gilt_crimson"
+        ? mixHex(color || "#e4bc68", "#f0d68e", 0.32)
+        : variant === "marbled"
+          ? "#e8dfd0"
+          : "#dcd5c7";
     ctx.fillRect(0, 0, width, height);
+    if (variant === "gilt_crimson") {
+      // Subtle burnished gold-leaf tonal movement before sheet edges & crimson crevices.
+      const leafGrad = ctx.createLinearGradient(0, 0, width, height);
+      leafGrad.addColorStop(0, mixHex(color || "#e4bc68", "#fff0be", 0.28));
+      leafGrad.addColorStop(0.45, color || "#e4bc68");
+      leafGrad.addColorStop(0.8, mixHex(color || "#e4bc68", "#b98738", 0.24));
+      leafGrad.addColorStop(1, mixHex(color || "#e4bc68", "#f3db96", 0.2));
+      ctx.fillStyle = leafGrad;
+      ctx.fillRect(0, 0, width, height);
+    }
     if (variant === "ombre") {
       // Stain that fades from the tail to the head (fore-edge) or from the
       // fore-edge inwards (head and tail).
@@ -681,28 +697,59 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
         : ctx.createLinearGradient(width, 0, 0, 0);
       fade.addColorStop(0, color);
       fade.addColorStop(suffix === "fore" ? 0.92 : 0.8, "rgba(220,213,199,0)");
-      ctx.fillStyle = color;
       ctx.globalAlpha = 0.92;
       ctx.fillStyle = fade;
       ctx.fillRect(0, 0, width, height);
       ctx.globalAlpha = 1;
     }
     if (variant === "marbled") {
-      // Combed marbling: wandering veins of the colour and a lighter tint.
-      const veins = Math.round((width * height) / 2600);
-      for (let vein = 0; vein < veins; vein += 1) {
-        const y = random() * height;
-        const amplitude = 6 + random() * 26;
-        const period = 40 + random() * 120;
-        const phase = random() * Math.PI * 2;
-        ctx.strokeStyle = random() > 0.4 ? color : "rgba(250,244,230,0.8)";
-        ctx.globalAlpha = 0.35 + random() * 0.5;
-        ctx.lineWidth = 1 + random() * 6;
+      // Antique combed nonpareil / Turkish stone marbling: layered primary, deep umber,
+      // pale ivory and ochre hair-veins dragged into delicate feathered ripples.
+      const deepInk = mixHex(color, "#1d1814", 0.48);
+      const paleInk = mixHex(color, "#f6efe0", 0.56);
+      const ochreInk = "#b38c4e";
+      const across = suffix === "fore" ? width : height;
+      const along = suffix === "fore" ? height : width;
+      const combPitch = Math.max(16, across * 0.15);
+      // Soft stone-wash pools underneath
+      const poolCount = Math.round((width * height) / 4800);
+      for (let i = 0; i < poolCount; i += 1) {
+        const px = random() * width;
+        const py = random() * height;
+        const rx = 10 + random() * 24;
+        const ry = 8 + random() * 20;
+        ctx.fillStyle = i % 3 === 0 ? paleInk : i % 3 === 1 ? color : deepInk;
+        ctx.globalAlpha = 0.14 + random() * 0.16;
         ctx.beginPath();
-        for (let x = 0; x <= width; x += 6) {
-          const yy = y + Math.sin(x / period + phase) * amplitude + Math.sin(x / (period * 0.3)) * amplitude * 0.2;
-          if (x) ctx.lineTo(x, yy);
-          else ctx.moveTo(x, yy);
+        ctx.ellipse(px, py, rx, ry, random() * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Combed feathered veins running along the stack
+      const veins = Math.round((width * height) / 1450);
+      for (let vein = 0; vein < veins; vein += 1) {
+        const base = random() * across;
+        const amp1 = 4 + random() * 14;
+        const amp2 = 1.5 + random() * 5;
+        const freq1 = (Math.PI * 2) / (58 + random() * 96);
+        const freq2 = (Math.PI * 2) / combPitch;
+        const p1 = random() * Math.PI * 2;
+        const p2 = random() * Math.PI * 2;
+        const pick = random();
+        ctx.strokeStyle = pick < 0.38 ? color : pick < 0.66 ? deepInk : pick < 0.88 ? paleInk : ochreInk;
+        ctx.globalAlpha = pick > 0.88 ? 0.34 : 0.28 + random() * 0.38;
+        ctx.lineWidth = pick > 0.88 ? 0.8 + random() * 1.1 : 1.1 + random() * 3.1;
+        ctx.beginPath();
+        for (let s = 0; s <= along; s += 5) {
+          const offset = Math.sin(s * freq1 + p1) * amp1 + Math.sin(s * freq2 + p2) * amp2;
+          const a = base + offset;
+          if (suffix === "fore") {
+            if (s) ctx.lineTo(a, s);
+            else ctx.moveTo(a, s);
+          } else if (s) {
+            ctx.lineTo(s, a);
+          } else {
+            ctx.moveTo(s, a);
+          }
         }
         ctx.stroke();
       }
@@ -727,14 +774,18 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
       }
     }
     // Layered paper leaves: dense fine sheet edges + occasional deeper gathering clefts.
+    const metallicEdge = variant === "gilt_crimson" || variant === "gauffered";
+    const lineScale = metallicEdge ? 0.45 : 1;
     const step = suffix === "fore" ? 1.7 : 1.25;
     for (let y = 0; y < height; y += step) {
       const shade = Math.round(98 + random() * 82);
       const signature = random() > 0.968;
       const bright = !signature && random() > 0.78;
       ctx.strokeStyle = bright
-        ? `rgba(255,252,244,${0.08 + random() * 0.1})`
-        : `rgba(${shade},${shade - 4},${shade - 10},${signature ? 0.4 : 0.14 + random() * 0.15})`;
+        ? `rgba(255,252,244,${(0.08 + random() * 0.1) * lineScale})`
+        : variant === "gilt_crimson" && signature
+          ? `rgba(142,20,18,${0.46 + random() * 0.2})`
+          : `rgba(${shade},${shade - 4},${shade - 10},${(signature ? 0.4 : 0.14 + random() * 0.15) * lineScale})`;
       ctx.lineWidth = signature ? 1.15 : 0.38 + random() * 0.46;
       ctx.beginPath();
       ctx.moveTo(0, y + (random() - 0.5) * 0.45);
@@ -757,68 +808,197 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
       }
     }
     if (variant === "sprinkled") {
-      ctx.fillStyle = color;
-      const count = Math.round((width * height) / 150);
+      // Fine Venetian brush-misted speckles: dense micro-spatter with natural sepia undertone.
+      const deepDrop = mixHex(color, "#241610", 0.36);
+      const count = Math.round((width * height) / 56);
       for (let dot = 0; dot < count; dot += 1) {
-        ctx.globalAlpha = 0.5 + random() * 0.5;
+        const r = 0.42 + Math.pow(random(), 2.4) * 1.95;
+        ctx.fillStyle = random() > 0.28 ? color : deepDrop;
+        ctx.globalAlpha = 0.26 + random() * 0.56;
         ctx.beginPath();
-        ctx.arc(random() * width, random() * height, 0.8 + random() * random() * 4.2, 0, Math.PI * 2);
+        ctx.arc(random() * width, random() * height, r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
     }
     if (variant === "gauffered") {
-      // Gilt, then tooled with a heated wheel: a lattice of small dots.
-      ctx.fillStyle = "rgba(60,40,10,0.55)";
-      const pitch = suffix === "fore" ? 14 : 10;
-      for (let y = pitch / 2; y < height; y += pitch) {
-        for (let x = pitch / 2; x < width; x += pitch) {
-          const offset = Math.round(y / pitch) % 2 ? pitch / 2 : 0;
+      // Renaissance gold-tooled edge: fine beaded fillets along board margins, chased
+      // diamond trellis and punched 4-dot rosettes with specular highlight offset.
+      const horizontal = suffix !== "fore";
+      const margin = Math.round((horizontal ? height : width) * 0.12);
+      const drawBorderRule = (offset, dark) => {
+        ctx.strokeStyle = dark ? "rgba(74,48,14,0.44)" : "rgba(255,250,232,0.42)";
+        ctx.lineWidth = dark ? 1.4 : 0.9;
+        ctx.beginPath();
+        if (horizontal) {
+          ctx.moveTo(0, offset);
+          ctx.lineTo(width, offset);
+          ctx.moveTo(0, height - offset);
+          ctx.lineTo(width, height - offset);
+        } else {
+          ctx.moveTo(offset, 0);
+          ctx.lineTo(offset, height);
+          ctx.moveTo(width - offset, 0);
+          ctx.lineTo(width - offset, height);
+        }
+        ctx.stroke();
+      };
+      drawBorderRule(margin, true);
+      drawBorderRule(margin + 1.2, false);
+      drawBorderRule(margin + 5, true);
+
+      const cell = horizontal ? 24 : 28;
+      ctx.save();
+      ctx.beginPath();
+      if (horizontal) ctx.rect(0, margin + 6, width, height - (margin + 6) * 2);
+      else ctx.rect(margin + 6, 0, width - (margin + 6) * 2, height);
+      ctx.clip();
+      // Diagonal chased lattice lines (shadow + fine specular rim)
+      for (let pass = 0; pass < 2; pass += 1) {
+        const shift = pass === 0 ? 0 : 1.1;
+        ctx.strokeStyle = pass === 0 ? "rgba(72,46,12,0.38)" : "rgba(255,248,224,0.36)";
+        ctx.lineWidth = pass === 0 ? 1.2 : 0.8;
+        ctx.beginPath();
+        for (let k = -height; k < width + height; k += cell) {
+          ctx.moveTo(k + shift, 0);
+          ctx.lineTo(k + height + shift, height);
+          ctx.moveTo(k + shift, 0);
+          ctx.lineTo(k - height + shift, height);
+        }
+        ctx.stroke();
+      }
+      // Punched gilt rosettes centered in every diamond
+      for (let y = cell * 0.5; y < height; y += cell) {
+        const row = Math.floor(y / cell);
+        for (let x = (row % 2 ? cell * 0.5 : 0); x < width + cell; x += cell) {
+          ctx.fillStyle = "rgba(74,48,14,0.48)";
           ctx.beginPath();
-          ctx.arc(x + offset, y, pitch * 0.16, 0, Math.PI * 2);
+          ctx.arc(x, y, 2.1, 0, Math.PI * 2);
           ctx.fill();
+          ctx.fillStyle = "rgba(255,250,232,0.45)";
+          ctx.beginPath();
+          ctx.arc(x - 0.8, y - 0.8, 0.9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(74,48,14,0.34)";
+          for (let a = 0; a < 4; a += 1) {
+            const ang = (a * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.arc(x + Math.cos(ang) * 5.2, y + Math.sin(ang) * 5.2, 1.15, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+    if (variant === "gilt_crimson") {
+      // Classic Oxford red-under-gold: deep carmine glow peeking along board margins
+      // and delicate horizontal leaf crevices beneath the burnished gold surface.
+      const marginWash = suffix === "fore"
+        ? ctx.createLinearGradient(0, 0, width, 0)
+        : ctx.createLinearGradient(0, 0, 0, height);
+      marginWash.addColorStop(0, "rgba(136,18,16,0.58)");
+      marginWash.addColorStop(0.16, "rgba(164,26,22,0.22)");
+      marginWash.addColorStop(0.5, "rgba(164,26,22,0.06)");
+      marginWash.addColorStop(0.84, "rgba(164,26,22,0.22)");
+      marginWash.addColorStop(1, "rgba(136,18,16,0.54)");
+      ctx.fillStyle = marginWash;
+      ctx.fillRect(0, 0, width, height);
+      // Fine crimson blush inside flexed sheet gatherings
+      const streaks = suffix === "fore" ? 28 : 16;
+      for (let i = 0; i < streaks; i += 1) {
+        const t = random();
+        ctx.fillStyle = `rgba(148,22,18,${0.14 + random() * 0.22})`;
+        if (suffix === "fore") {
+          ctx.fillRect(0, t * height, width, 1 + random() * 2.2);
+        } else {
+          ctx.fillRect(t * width, 0, 1 + random() * 2.2, height);
         }
       }
     }
-    if (variant === "gilt_crimson") {
-      // Classic Oxford red-under-gold: deep carmine wash peeking subtly along sheet edges & crevices.
-      const wash = ctx.createLinearGradient(0, 0, width, 0);
-      wash.addColorStop(0, "rgba(148,26,22,0.58)");
-      wash.addColorStop(0.25, "rgba(176,34,26,0.28)");
-      wash.addColorStop(0.75, "rgba(176,34,26,0.24)");
-      wash.addColorStop(1, "rgba(148,26,22,0.52)");
-      ctx.fillStyle = wash;
-      ctx.fillRect(0, 0, width, height);
-    }
     if (variant === "botanical") {
-      // Painted fore-edge botanical vines & delicate leaf sprigs.
+      // Victorian watercolour fore-edge botanical: twin fine curved stems, tapered
+      // veined lanceolate leaves and muted wildflower buds.
       ctx.save();
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
+      const stemInk = mixHex(color, "#26331e", 0.34);
+      const leafLight = mixHex(color, "#d9dfc8", 0.26);
+      const budRose = "#c98b7c";
+      const budOchre = "#d9be76";
       const horizontal = suffix !== "fore";
       const span = horizontal ? width : height;
       const across = horizontal ? height : width;
-      ctx.lineWidth = Math.max(1.4, across * 0.012);
-      ctx.globalAlpha = 0.72;
-      ctx.beginPath();
-      for (let s = 0; s <= span; s += 8) {
-        const wave = across * 0.5 + Math.sin(s * 0.028) * across * 0.22;
-        if (horizontal) (s ? ctx.lineTo(s, wave) : ctx.moveTo(s, wave));
-        else (s ? ctx.lineTo(wave, s) : ctx.moveTo(wave, s));
-      }
-      ctx.stroke();
-      for (let s = 24; s < span - 18; s += 38) {
-        const wave = across * 0.5 + Math.sin(s * 0.028) * across * 0.22;
-        const side = Math.round(s / 38) % 2 ? 1 : -1;
-        const lx = horizontal ? s : wave;
-        const ly = horizontal ? wave : s;
+      const toXY = (s, a) => (horizontal ? [s, a] : [a, s]);
+      // Soft watercolour cream-sage mist along center
+      const mist = horizontal
+        ? ctx.createLinearGradient(0, 0, 0, height)
+        : ctx.createLinearGradient(0, 0, width, 0);
+      mist.addColorStop(0, "rgba(232,226,210,0)");
+      mist.addColorStop(0.5, "rgba(205,212,188,0.22)");
+      mist.addColorStop(1, "rgba(232,226,210,0)");
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, 0, width, height);
+
+      // Twin intertwining fine stems
+      [0, 1].forEach((branch) => {
+        const amp = across * (branch === 0 ? 0.16 : 0.11);
+        const freq = branch === 0 ? 0.017 : 0.023;
+        const phase = branch === 0 ? 0.4 : 2.5;
+        ctx.strokeStyle = stemInk;
+        ctx.lineWidth = Math.max(1.1, across * (branch === 0 ? 0.009 : 0.0065));
+        ctx.globalAlpha = branch === 0 ? 0.68 : 0.46;
+        ctx.beginPath();
+        for (let s = 0; s <= span; s += 6) {
+          const a = across * 0.5 + Math.sin(s * freq + phase) * amp;
+          const [x, y] = toXY(s, a);
+          if (s) ctx.lineTo(x, y);
+          else ctx.moveTo(x, y);
+        }
+        ctx.stroke();
+      });
+
+      // Delicate tapered Bezier leaves with midrib & occasional wildflower buds
+      const spacing = 30;
+      for (let s = 22; s < span - 20; s += spacing) {
+        const wave = across * 0.5 + Math.sin(s * 0.017 + 0.4) * across * 0.16;
+        const slope = Math.cos(s * 0.017 + 0.4) * across * 0.16 * 0.017;
+        const side = Math.round(s / spacing) % 2 ? 1 : -1;
+        const [lx, ly] = toXY(s, wave);
+        const len = across * (0.14 + random() * 0.07);
+        const wid = len * 0.28;
         ctx.save();
         ctx.translate(lx, ly);
-        ctx.rotate((horizontal ? 0 : Math.PI * 0.5) + side * 0.72);
+        ctx.rotate((horizontal ? Math.atan(slope) : Math.PI * 0.5 - Math.atan(slope)) + side * (0.58 + random() * 0.24));
+        ctx.globalAlpha = 0.58 + random() * 0.22;
+        ctx.fillStyle = random() > 0.35 ? color : leafLight;
         ctx.beginPath();
-        ctx.ellipse(across * 0.14, 0, across * 0.14, across * 0.048, 0, 0, Math.PI * 2);
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(len * 0.45, -wid, len, 0);
+        ctx.quadraticCurveTo(len * 0.45, wid, 0, 0);
         ctx.fill();
+        ctx.strokeStyle = stemInk;
+        ctx.lineWidth = 0.7;
+        ctx.globalAlpha = 0.42;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(len * 0.86, 0);
+        ctx.stroke();
         ctx.restore();
+
+        // Delicate wildflower bud every third sprig
+        if (Math.round(s / spacing) % 3 === 1) {
+          const [bx, by] = toXY(s + 10, wave - side * across * 0.14);
+          ctx.fillStyle = Math.round(s / spacing) % 6 === 1 ? budRose : budOchre;
+          ctx.globalAlpha = 0.66;
+          for (let p = 0; p < 4; p += 1) {
+            const ang = (p * Math.PI) / 2 + 0.4;
+            ctx.beginPath();
+            ctx.ellipse(bx + Math.cos(ang) * 3.1, by + Math.sin(ang) * 3.1, 2.8, 1.9, ang, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = "#efe5c6";
+          ctx.beginPath();
+          ctx.arc(bx, by, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
