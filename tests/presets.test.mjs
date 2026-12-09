@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  ENDPAPER_PATTERNS, FOILS, LAYOUTS, MATERIALS, PATTERNS, PRESETS, PRESET_THEMES
+} from "../src/data/presets.js";
+
+// Locale detection reads the page URL. The book schema otherwise runs in Node.
+globalThis.location = new URL("http://localhost/?lang=en");
+const { applyPreset, createBook, createPage, normalizeBook } = await import("../src/state/schema.js");
+
+test("preset IDs are unique and each preset belongs to a selectable theme", () => {
+  const themes = new Set(PRESET_THEMES.map(({ id }) => id).filter((id) => id !== "all"));
+  const ids = PRESETS.map(({ id }) => id);
+  assert.ok(ids.length > 0);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const preset of PRESETS) {
+    assert.ok(themes.has(preset.theme), `${preset.id}: unknown theme ${preset.theme}`);
+    assert.ok(Object.hasOwn(LAYOUTS, preset.layout), `${preset.id}: unknown layout ${preset.layout}`);
+  }
+});
+
+for (const preset of PRESETS) {
+  test(`${preset.id}: a preset change and save reload keep the binding and manuscript`, () => {
+    const book = createBook({ title: "My binding", author: "A reader" });
+    const manuscript = createPage("body", { text: "A page saved before changing the binding." });
+    book.pages = [structuredClone(manuscript)];
+    applyPreset(book, preset.id);
+
+    const reopened = normalizeBook(JSON.parse(JSON.stringify(book)));
+    assert.equal(reopened.preset, preset.id);
+    assert.equal(reopened.title, "My binding");
+    assert.equal(reopened.author, "A reader");
+    assert.deepEqual(reopened.pages, [manuscript]);
+    assert.ok(MATERIALS.some(({ id }) => id === book.material.kind), `unknown material ${book.material.kind}`);
+    assert.ok(FOILS.some(({ id }) => id === book.foil.preset), `unknown foil ${book.foil.preset}`);
+    assert.ok(PATTERNS.some(({ id }) => id === book.pattern.key), `unknown cover pattern ${book.pattern.key}`);
+    assert.ok(ENDPAPER_PATTERNS.some(({ id }) => id === book.details.endpaper.pattern),
+      `unknown endpaper pattern ${book.details.endpaper.pattern}`);
+    assert.deepEqual(reopened.material, book.material);
+    assert.deepEqual(reopened.foil, book.foil);
+    assert.deepEqual(reopened.pattern, book.pattern);
+    assert.deepEqual(reopened.details.endpaper, book.details.endpaper);
+  });
+}

@@ -31,6 +31,8 @@ jobs:
           for f in $(find src -name '*.js'); do
             node --input-type=module --check < "$f"
           done
+      - name: Check preset and saved book contracts
+        run: node --test tests/presets.test.mjs
       - name: Assemble the static site
         run: |
           mkdir dist
