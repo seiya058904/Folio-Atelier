@@ -12,8 +12,9 @@ Interactive 3D bookbinding studio (`README.md` has full overview; `docs/ROADMAP.
 ```bash
 python -m http.server 4173
 node --input-type=module --check < src/engine.js   # matches .github/workflows/pages.yml
+node --test tests/presets.test.mjs                  # preset and saved-book contracts
 ```
-- No test framework: verify affected flows in a real browser (load, customize, flip pages, switch books, reload persistence, zero console errors). For Playwright perf/debug recipes (`?perf`, `?bench`, `?quality=`, `bringToFront`, file-input stubbing) and deep rig/shader architecture, read `.claude/skills/folio-atelier-webgl-qa/SKILL.md`.
+- Verify affected flows in a real browser (load, customize, flip pages, switch books, reload persistence, zero console errors). See `.claude/skills/folio-atelier-webgl-qa/SKILL.md` for WebGL QA and rig details.
 
 ## Non-Obvious Architecture Invariants
 - **State & persistence**: mutate `BookSpec` (`src/state/schema.js`) only via `store.update(id, mutate, { dirty })`; new fields require defaults + `normalizeBook` for IndexedDB compatibility.
