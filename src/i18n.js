@@ -485,6 +485,7 @@ const ZH = {
   "All": "全部", "Heritage": "典藏善本", "Eastern": "东方雅韵", "Botanical": "博物自然",
   "Journals": "手账匠艺", "Modernist": "现代艺廊", "Nocturnal": "星象幻夜",
   "Bindings from six ateliers": "六组装帧作品",
+  "Swell": "浪高", "Tidal drift": "潮纹横移",
   "Soundings": "潮汐录", "Afterglow": "落照", "Tidal engraving": "潮纹刻版",
   "Petrol silk · copper sun · wraparound engraving": "深青丝绸 · 赤铜落日 · 通景刻版",
   "Panorama": "通景", "Two foils": "双色箔",

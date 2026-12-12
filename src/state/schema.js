@@ -387,6 +387,7 @@ function buildPattern(preset, color) {
     color: contrastInk(color),
     opacity: 0.6,
     spine: false,
+    drift: 0,
     ...(preset.pattern || {})
   };
 }
@@ -595,6 +596,7 @@ export function normalizeBook(value) {
   book.structure.bulk = Math.min(1.6, Math.max(0.55, Number(book.structure.bulk) || 1));
   book.pattern = { ...base.pattern, ...(value.pattern || {}) };
   if (!value.pattern) book.pattern.key = "none";
+  book.pattern.drift = Math.max(-1, Math.min(1, Number(book.pattern.drift) || 0));
   // Books made before these options existed keep the look they had.
   book.interior = { ...base.interior, labels: "en", ...(value.interior || {}) };
   if (book.interior.ink === "navy") book.interior.ink = "blue";

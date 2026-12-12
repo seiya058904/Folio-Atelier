@@ -31,6 +31,14 @@ test("preset IDs are unique and each preset belongs to a selectable theme", () =
   }
 });
 
+test("saved tidal cuts stay editable and old patterns start centred", () => {
+  const book = createBook({ presetId: "soundings" });
+  book.pattern.drift = -0.43;
+  assert.equal(normalizeBook(book).pattern.drift, -0.43);
+  delete book.pattern.drift;
+  assert.equal(normalizeBook(book).pattern.drift, 0);
+});
+
 for (const preset of PRESETS) {
   test(`${preset.id}: a preset change and save reload keep the binding and manuscript`, () => {
     const book = createBook({ title: "My binding", author: "A reader" });

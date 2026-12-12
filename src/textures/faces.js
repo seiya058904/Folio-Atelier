@@ -278,7 +278,7 @@ function paintBoard(layers, target, book, face, width, height) {
   const pattern = book.pattern;
   if (pattern && hasPattern(pattern.key) && (ctx || pattern.finish === "foil" || (layers.relief && pattern.finish === "blind"))) {
     const mask = patternMask(pattern.key, target.canvas.width, target.canvas.height, { width, height }, {
-      scale: pattern.scale || 1, seed: book.seed, face
+      scale: pattern.scale || 1, seed: book.seed, face, drift: pattern.drift
     });
     const clipFoil = pattern.finish === "foil" && twoTone;
     if (clipFoil) {
@@ -1459,7 +1459,7 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
   const pattern = book.pattern;
   if (!twoTone && pattern?.spine && hasPattern(pattern.key)) {
     const mask = patternMask(pattern.key, baseTarget.canvas.width, baseTarget.canvas.height, { width, height }, {
-      scale: (pattern.scale || 1) * (pattern.key === "soundings" ? 1 : 1.3), seed: book.seed + 1, face: "spine"
+      scale: (pattern.scale || 1) * (pattern.key === "soundings" ? 1 : 1.3), seed: book.seed + 1, face: "spine", drift: pattern.drift
     });
     stampFinish(layers, mask, width, height, pattern, pattern.opacity ?? 0.6);
   }
@@ -1786,10 +1786,16 @@ export function faceSignatures(book, face) {
   return { base: JSON.stringify(parts.base), foil: JSON.stringify(parts.foil), relief: JSON.stringify(parts.relief) };
 }
 
+// Repeat the cut inside only when the artist chose it for both surfaces.
+function endpaperCut(book) {
+  if (book.details.endpaper.pattern !== "soundings" || book.pattern?.key !== "soundings") return null;
+  return { scale: book.pattern.scale || 1, drift: book.pattern.drift };
+}
+
 export function endpaperSignature(book) {
   const { endpaper } = book.details;
   return JSON.stringify([
-    endpaper, book.material.color, book.material.second, book.material.binding,
+    endpaper, endpaperCut(book), book.material.color, book.material.second, book.material.binding,
     book.foil?.color, book.foil?.second, book.seed,
     endpaper.pattern === "grid" ? [book.front.motif.key, book.title] : null
   ]);
@@ -1855,7 +1861,7 @@ export function paintEndpaper(book, target) {
     }
   } else if (pattern !== "marble" && hasPattern(pattern)) {
     const mask = patternMask(pattern, target.canvas.width, target.canvas.height, logical, {
-      unit: 40, lineWidth: 1.05, seed: book.seed
+      unit: 40, lineWidth: 1.05, seed: book.seed, ...endpaperCut(book)
     });
     // Paste is laid on thick; dark gilt brocade reads with crisp sheen.
     const strength = pattern === "paste" ? 0.56 : ink.dark ? 0.48 : 0.44;

@@ -32,7 +32,7 @@ function star(ctx, x, y, outer, inner) {
 // Each routine fills a width × height area; `u` is the repeat unit.
 // One engraving in unfolded coordinates. The three crops share both the
 // height and the phase of each cut. No per-book jitter at the joints.
-function soundings(ctx, width, height, unit, random, { face, scale }) {
+function soundings(ctx, width, height, unit, random, { face, scale, drift }) {
   const start = face === "back" ? -960 : face === "spine" ? -192 : 0;
   const span = face === "spine" ? 192 : 768;
   const icon = width === height;
@@ -47,7 +47,7 @@ function soundings(ctx, width, height, unit, random, { face, scale }) {
     const count = 12 + bank * 3;
     const samples = [];
     for (let x = start - 4; x <= start + span + 4; x += 4) {
-      const a = x * 0.008 + phase;
+      const a = (x - drift * 384) * 0.008 + phase;
       const crest = 62 * sin(a) + 32 * cos(1.81 * a + phase) + 13 * sin(3.1 * a);
       const ripple = 4 * sin(7 * a + phase) + 2 * cos(13 * a);
       samples.push({ x, a, crest, ripple });
@@ -659,10 +659,11 @@ const CACHE_LIMIT = 10;
  * A white-on-transparent mask of a pattern, `pixelWidth` × `pixelHeight`,
  * laid out on a `logical` sheet. Recent masks are cached.
  */
-export function patternMask(key, pixelWidth, pixelHeight, logical, { scale = 1, unit = 58, lineWidth = 1.5, seed = 1, face = "front" } = {}) {
+export function patternMask(key, pixelWidth, pixelHeight, logical, { scale = 1, unit = 58, lineWidth = 1.5, seed = 1, face = "front", drift = 0 } = {}) {
   if (!DRAW[key]) return null;
   if (key === "soundings") seed = 1;
-  const id = [key, key === "soundings" ? face : "", pixelWidth, pixelHeight, logical.width, logical.height, scale.toFixed(2), unit, lineWidth, seed].join("|");
+  const crop = key === "soundings" ? `${face}:${drift}` : "";
+  const id = [key, crop, pixelWidth, pixelHeight, logical.width, logical.height, scale.toFixed(2), unit, lineWidth, seed].join("|");
   const cached = cache.get(id);
   if (cached) {
     cache.delete(id);
@@ -677,11 +678,11 @@ export function patternMask(key, pixelWidth, pixelHeight, logical, { scale = 1, 
   ctx.strokeStyle = "#ffffff";
   ctx.fillStyle = "#ffffff";
   ctx.lineWidth = lineWidth;
-  DRAW[key](ctx, logical.width, logical.height, unit * scale, seededRandom(seed * 7919 + 13), { face, scale });
+  DRAW[key](ctx, logical.width, logical.height, unit * scale, seededRandom(seed * 7919 + 13), { face, scale, drift });
   // Identity for the tint cache, and a way to get the same mask at another
   // size (the relief layer is half the size of the board).
   canvas.maskId = id;
-  canvas.remake = (width, height) => patternMask(key, width, height, logical, { scale, unit, lineWidth, seed, face });
+  canvas.remake = (width, height) => patternMask(key, width, height, logical, { scale, unit, lineWidth, seed, face, drift });
   cache.set(id, canvas);
   if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
   return canvas;

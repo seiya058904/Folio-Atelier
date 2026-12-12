@@ -963,7 +963,7 @@ export function createStudioUi({ store, engine, audio }) {
         current.pattern.key !== "none" ? [
           row(
             slider({
-              label: "Size", value: current.pattern.scale, min: 0.5, max: 2.4, step: 0.01, format: percent,
+              label: current.pattern.key === "soundings" ? "Swell" : "Size", value: current.pattern.scale, min: 0.5, max: 2.4, step: 0.01, format: percent,
               onInput: (value) => edit(() => { pattern().scale = value; }, ["material"], { key: "pattern-scale" })
             }),
             slider({
@@ -971,6 +971,10 @@ export function createStudioUi({ store, engine, audio }) {
               onInput: (value) => edit(() => { pattern().opacity = value; }, ["material"], { key: "pattern-opacity" })
             })
           ),
+          current.pattern.key === "soundings" ? slider({
+            label: "Tidal drift", value: current.pattern.drift, min: -1, max: 1, step: 0.01, detent: 0, format: percent,
+            onInput: (value) => edit(() => { pattern().drift = value; }, ["material"], { key: "pattern-drift" })
+          }) : null,
           ...finishControls(pattern, ["material"], "pattern"),
           toggle({
             label: "Carry across the spine", value: Boolean(current.pattern.spine),
