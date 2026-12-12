@@ -344,24 +344,26 @@ const announce = (message) => { liveRegion.textContent = message; };
 /* Layout                                                              */
 /* ------------------------------------------------------------------ */
 
+let sheetLayout = false;
+
 function configureResponsiveTargets() {
+  const panelWidth = studioPanel.offsetWidth || viewWidth * 0.32;
+  sheetLayout = panelWidth >= viewWidth - 1;
   const narrow = viewWidth < 820;
   shelfCameraPosition.set(0, narrow ? 1.82 : 1.92, narrow ? 8.85 : 8.1);
   shelfCameraTarget.set(0, narrow ? 1.18 : 1.55, 0);
-  inspectPosition.set(narrow ? 0 : -2.25, narrow ? 2.26 : 1.56, narrow ? 0.15 : 0);
-  inspectCameraPosition.set(narrow ? 0 : -0.52, narrow ? 1.66 : 1.78, narrow ? 7.45 : 5.25);
+  inspectPosition.set(sheetLayout ? 0 : -2.25, sheetLayout ? 2.26 : 1.56, sheetLayout ? 0.15 : 0);
+  inspectCameraPosition.set(sheetLayout ? 0 : -0.52, sheetLayout ? 1.66 : 1.78, sheetLayout ? 7.45 : 5.25);
   inspectCameraTarget.copy(inspectPosition);
   // On phones the workbench covers the lower half and the stage bar sits above,
   // so frame the book centered cleanly between stage-bar and reader-bar.
-  if (narrow) inspectCameraTarget.y -= 0.96;
-
-  if (narrow) {
+  if (sheetLayout) {
+    inspectCameraTarget.y -= 0.918;
     detailViewOffsetX = 0;
     detailSafeWidth = viewWidth;
     return;
   }
 
-  const panelWidth = studioPanel.offsetWidth || viewWidth * 0.32;
   const panelLeft = viewWidth - panelWidth;
   const gutter = clamp(viewWidth * 0.03, 24, 48);
   detailSafeWidth = Math.max(viewWidth * 0.42, panelLeft - gutter);
@@ -374,16 +376,22 @@ function configureResponsiveTargets() {
 function getInspectScale() {
   if (!activeBook) return 0.77;
   const trimMul = activeBook.trimScale || 1;
-  if (viewWidth < 820) return clamp(0.77 / Math.max(1, trimMul * 0.96), 0.62, 0.77);
+  if (sheetLayout) {
+    // Leave the head of the spine clear of the angle bar, including the
+    // slightly closer spine station. Compact phones have less clear glass.
+    const room = clamp((viewHeight * 0.5 - 155) / viewHeight, 0.14, 0.31);
+    return 2.28 * room / Math.max(1, trimMul);
+  }
   const distance = Math.abs(inspectCameraPosition.z - inspectPosition.z);
   const worldHeight = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
   const pixelsPerWorld = viewHeight / Math.max(worldHeight, 0.001);
   const estimatedBookWidth = activeBook.base.width * trimMul * pixelsPerWorld * 1.16;
   const estimatedBookHeight = activeBook.base.height * trimMul * pixelsPerWorld * 1.06;
-  const safeHeight = Math.max(260, viewHeight - 186);
+  // On short landscape screens the tools occupy a second row.
+  const safeHeight = Math.max(viewHeight * 0.38, viewHeight - (viewWidth <= 1220 ? 205 : 186));
   const scaleForSafeWidth = (detailSafeWidth * 0.72) / Math.max(estimatedBookWidth, 1);
   const scaleForSafeHeight = safeHeight / Math.max(estimatedBookHeight, 1);
-  return clamp(Math.min(scaleForSafeWidth, scaleForSafeHeight), 0.66, 1.32);
+  return clamp(Math.min(scaleForSafeWidth, scaleForSafeHeight), 0.4, 1.32);
 }
 
 /* ------------------------------------------------------------------ */
@@ -3576,6 +3584,7 @@ export const engine = {
   setSheetShare,
   setReadingMode,
   get readingMode() { return readingMode; },
+  get sheetLayout() { return sheetLayout; },
   resize,
   showFallback,
   get mode() { return mode; },
@@ -4284,11 +4293,14 @@ function applyDetailViewOffset() {
     zoom = lerp(1, fit.zoom, readingFit);
     shift = fit.shift * readingFit;
   }
-  if (viewWidth < 820 && activeBook && sheetShown !== 0.5) {
+  if (sheetLayout && activeBook && sheetShown !== 0.5) {
     // Centre the book in the room above the sheet, and size it to that room.
     const room = Math.max(0.12, 1 - sheetShown);
     zoom *= clamp(room / 0.5, 0.42, 1.3);
     lift = (sheetShown - 0.5) * 0.5 * viewHeight;
+  }
+  if (!sheetLayout && viewWidth <= 1220 && viewHeight < 540) {
+    lift -= 10 * clamp((540 - viewHeight) / 150, 0, 1) * (currentViewOffsetX / Math.max(1, detailViewOffsetX));
   }
   let offset = currentViewOffsetX + shift;
   if (readingAmount > 0) {
@@ -4301,7 +4313,7 @@ function applyDetailViewOffset() {
   if (photoAmount > 0) {
     const pe = smootherstep(photoAmount);
     offset = lerp(offset, 0, pe);
-    if (viewWidth < 820 && activeBook) {
+    if (sheetLayout && activeBook) {
       // On narrow mobile screens, inspectCameraTarget sits below the book; project the book center
       // directly into the exact vertical center of the mobile viewfinder aperture above the photo dock.
       plainCamera.copy(camera);
@@ -4474,7 +4486,7 @@ function updateSheetShare(delta) {
 }
 
 function updateReadingFit(delta) {
-  const want = viewWidth < 820 && activeBook && mode === "detail" ? getDetailOpenAmount() : 0;
+  const want = sheetLayout && activeBook && mode === "detail" ? getDetailOpenAmount() : 0;
   if (readingFit === want) return;
   readingFit = reducedMotion ? want : damp(readingFit, want, 6.5, delta);
   if (Math.abs(readingFit - want) < 0.002) readingFit = want;

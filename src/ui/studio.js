@@ -2395,7 +2395,7 @@ export function createStudioUi({ store, engine, audio }) {
   const grabber = $("#studio-grabber");
   const sheetHeader = panel.querySelector(".studio__header");
   const experienceElement = $("#experience");
-  const narrowView = () => window.innerWidth < 820;
+  const narrowView = () => engine.sheetLayout;
   const sheetDrag = { pointerId: null, startY: 0, from: 0.5, share: 0.5, moved: false, samples: [], swallowClick: false };
   let sheetStop = 0.5;
 

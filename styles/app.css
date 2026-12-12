@@ -3153,10 +3153,6 @@ p {
 /* ---------- small screens: the workbench becomes a bottom sheet ---------- */
 
 @media (max-width: 819px) {
-  :root {
-    --studio-width: 100vw;
-  }
-
   .masthead__identity span,
   .masthead__index {
     display: none;
@@ -3227,6 +3223,23 @@ p {
   .index-nav .markers {
     display: none;
   }
+}
+
+/* A phone on its side needs the book beside the tools. The engine reads
+   the panel width when choosing its camera targets. */
+@media (min-width: 600px) and (max-width: 819px) and (max-height: 500px) {
+  :root { --studio-width: clamp(292px, 43vw, 340px); }
+  .stage-bar { top: calc(var(--edge) + 34px); gap: 2px; padding: 3px; }
+  .stage-bar__btn { padding: 4px; font-size: 0.52rem; }
+  .stage-bar__light { width: 24px; height: 24px; }
+  .reader-bar { gap: 8px; padding: 5px 10px 5px 5px; }
+  .reader-bar__status { width: 88px; }
+  .reader-bar__rule, #reset-view { display: none; }
+  .mode-detail .masthead__identity { display: none; }
+}
+
+@media (max-width: 599px), (max-width: 819px) and (min-height: 501px) {
+  :root { --studio-width: 100vw; }
 
   .stage-bar {
     top: calc(var(--edge) + 34px);
@@ -3353,7 +3366,9 @@ p {
   #reset-view {
     display: none;
   }
+}
 
+@media (max-width: 819px) {
   .sheet__fields {
     grid-template-columns: 1fr;
   }
@@ -3428,7 +3443,7 @@ p {
   right: calc(var(--studio-width) + 18px);
 }
 
-@media (max-width: 819px) {
+@media (max-width: 599px), (max-width: 819px) and (min-height: 501px) {
   .audio-controls,
   .mode-detail .audio-controls {
     right: var(--edge);
