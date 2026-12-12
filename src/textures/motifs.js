@@ -125,6 +125,28 @@ const DRAW = {
     line(ctx, cx - size, cy - size * 0.7, cx + size, cy + size * 0.7);
   },
 
+  // Accordion folds. Each plane has the same vanishing edges, but its
+  // hatching turns at the fold and closes towards the shadow.
+  prism(ctx, cx, cy, size) {
+    ctx.translate(cx, cy);
+    ctx.scale(size, size);
+    const steps = size < 50 ? 6 : 15;
+    for (let i = 0; i < 3; i++) {
+      ctx.rotate(TAU / 3);
+      ctx.beginPath();
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps;
+        const u = t + (0.15 + 0.72 * t) / steps;
+        ctx.moveTo(0.866 * t, -0.5 * t);
+        ctx.lineTo(0.866 * u, -0.5 * u);
+        ctx.lineTo(0.866 * u, 1 - 0.5 * u);
+        ctx.lineTo(0.866 * t, 1 - 0.5 * t);
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
+  },
+
   compass(ctx, cx, cy, size, alpha) {
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.78, 0.15, Math.PI * 1.82);
@@ -179,6 +201,15 @@ const DRAW = {
   },
 
   moon(ctx, cx, cy, size, alpha) {
+    // Register the phases on an astronomical scale, with quarter marks.
+    ctx.save();
+    ctx.lineWidth *= 0.72;
+    const ticks = size < 65 ? 12 : 48;
+    for (let i = 0; i <= ticks; i++) {
+      const x = cx + (2 * i / ticks - 1) * size;
+      line(ctx, x, cy + size * 0.48, x, cy + size * (i % (ticks / 4) ? 0.51 : 0.57));
+    }
+    ctx.restore();
     const radius = size * 0.2;
     for (let phase = -2; phase <= 2; phase += 1) {
       const x = cx + phase * size * 0.46;
@@ -206,7 +237,7 @@ const DRAW = {
       }
     }
     ctx.globalAlpha = alpha * 0.55;
-    line(ctx, cx - size, cy + size * 0.42, cx + size, cy + size * 0.42);
+    line(ctx, cx - size, cy + size * 0.46, cx + size, cy + size * 0.46);
   },
 
   waves(ctx, cx, cy, size, alpha) {
@@ -585,15 +616,17 @@ const DRAW = {
           cx + side * size * tier.reach, ty + size * (tier.drop - 0.04)
         );
         ctx.stroke();
-        // Delicate needle/leaf crown tufts above each bough
-        ctx.globalAlpha = alpha * 0.7;
-        ctx.lineWidth = baseLW * 0.78;
-        const bx = cx + side * size * tier.reach * 0.62;
-        const by = ty + size * tier.drop * 0.45;
-        ctx.beginPath();
-        ctx.arc(bx, by, size * (0.1 + idx * 0.012), side > 0 ? Math.PI * 1.08 : Math.PI * 1.15, side > 0 ? Math.PI * 1.92 : Math.PI * 1.95);
-        ctx.stroke();
-        leaf(ctx, cx + side * size * tier.reach * 0.42, ty + size * 0.01, size * 0.18, size * 0.048, side > 0 ? -0.35 : Math.PI + 0.35);
+        // Tapered sprays with staggered tips, cut in the same direction
+        // as the branch. Fewer cuts on a bookplate or spine.
+        const needles = size < 60 ? 5 : 9 + idx * 2;
+        for (let n = 0; n < needles; n++) {
+          const t = 0.1 + 0.9 * n / needles;
+          const x = cx + side * size * tier.reach * t;
+          const y = ty + size * (tier.drop * t * t - 0.03 * Math.sin(t * Math.PI));
+          const length = size * (0.09 + 0.13 * (1 - t) + 0.04 * Math.sin(n * 2 + side + idx));
+          const angle = 0.45 + 0.65 * (1 - t);
+          leaf(ctx, x, y, length, size * 0.029, side > 0 ? -angle : Math.PI + angle);
+        }
       });
     });
     // Crown tip sprig
@@ -701,24 +734,44 @@ const DRAW = {
   },
 
   anchor(ctx, cx, cy, size) {
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.arc(cx, cy - size * 0.82, size * 0.15, 0, TAU);
-    ctx.stroke();
-    line(ctx, cx, cy - size * 0.67, cx, cy + size * 0.9);
-    line(ctx, cx - size * 0.42, cy - size * 0.42, cx + size * 0.42, cy - size * 0.42);
-    ctx.beginPath();
-    ctx.arc(cx, cy + size * 0.2, size * 0.7, Math.PI * 0.06, Math.PI * 0.94);
-    ctx.stroke();
-    [-1, 1].forEach((side) => {
-      const x = cx + side * size * 0.69;
-      const y = cy + size * 0.33;
+    ctx.translate(cx, cy);
+    ctx.scale(size, size);
+    ctx.lineWidth /= size;
+    ctx.lineJoin = "round";
+    for (const radius of [0.11, 0.17]) {
       ctx.beginPath();
-      ctx.moveTo(x - side * size * 0.2, y + size * 0.04);
-      ctx.lineTo(x + side * size * 0.03, y - size * 0.2);
-      ctx.lineTo(x + side * size * 0.16, y + size * 0.1);
+      ctx.arc(0, -0.8, radius, 0, TAU);
       ctx.stroke();
-    });
+    }
+    // Forged shank, split highlights on the flukes, and a served stock.
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.scale(side, 1);
+      ctx.beginPath();
+      ctx.moveTo(0.008, -0.64);
+      ctx.lineTo(0.04, -0.64);
+      ctx.lineTo(0.069, 0.71);
+      ctx.quadraticCurveTo(0.4, 0.67, 0.6, 0.34);
+      ctx.lineTo(0.44, 0.34);
+      ctx.lineTo(0.78, 0.055);
+      ctx.lineTo(0.82, 0.47);
+      ctx.lineTo(0.7, 0.39);
+      ctx.quadraticCurveTo(0.5, 0.77, 0.008, 0.93);
+      ctx.closePath();
+      ctx.moveTo(0.75, 0.15);
+      ctx.lineTo(0.69, 0.33);
+      ctx.lineTo(0.55, 0.31);
+      ctx.fill("evenodd");
+      ctx.strokeRect(0, -0.47, 0.48, 0.09);
+      for (const x of [0.09, 0.14, 0.37, 0.42]) ctx.fillRect(x, -0.49, 0.025, 0.13);
+      ctx.restore();
+    }
+    ctx.lineWidth *= 1.45;
+    ctx.beginPath();
+    ctx.moveTo(-0.12, -0.74);
+    ctx.bezierCurveTo(-0.63, -0.69, 0.56, -0.1, 0, 0.02);
+    ctx.bezierCurveTo(-0.49, 0.15, -0.18, 0.45, 0.36, 0.53);
+    ctx.stroke();
   },
 
   fleur(ctx, cx, cy, size, alpha) {

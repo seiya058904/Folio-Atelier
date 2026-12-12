@@ -85,6 +85,7 @@ export const MOTIFS = [
   { id: "modules", label: "Modules" },
   { id: "frames", label: "Nested frames" },
   { id: "compass", label: "Drafting compass" },
+  { id: "prism", label: "Split prism" },
   { id: "sun", label: "Sunburst" },
   { id: "laurel", label: "Laurel wreath" },
   { id: "moon", label: "Moon phases" },
@@ -1229,7 +1230,7 @@ export const PRESETS = [
     material: { kind: "acrylic", color: "#99bfd2" },
     foil: { preset: "platinum", color: "#f6fafd", metalness: 0.94, roughness: 0.16, second: "#132c3d", texture: "polished" },
     layout: "gallery",
-    motif: "compass",
+    motif: "prism",
     border: "single",
     frontOverrides: {
       onlay: {
@@ -1249,7 +1250,7 @@ export const PRESETS = [
     spine: { style: "rules", emblem: "ring", finish: "ink", color: "#102432" },
     back: {
       border: { style: "single", inset: 0.045, finish: "ink", color: "#132c3d" },
-      motif: { key: "orbits", x: 0.5, y: 0.34, scale: 0.96, finish: "ink", color: "#163549" },
+      motif: { key: "prism", x: 0.5, y: 0.34, scale: 0.62, finish: "ink", color: "#163549" },
       badge: { style: "isbn", code: "978-3-7757-5018-9", price: "€64" },
       texts: {
         "*": { finish: "ink", color: "#102432" },

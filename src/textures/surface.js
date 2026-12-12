@@ -102,18 +102,23 @@ const HEIGHT_FIELDS = {
     }
   },
   leather(field) {
-    const cells = worley(22, 4127);
+    // Drift the crease network at two scales. Keeping the displacement
+    // periodic avoids a grid of seams when the hide repeats.
+    const drift = valueNoise(5, 174);
+    const cells = worley(29, 4127);
     const fine = worley(64, 733);
     const soft = valueNoise(10, 59);
     for (let y = 0; y < SIZE; y += 1) {
       for (let x = 0; x < SIZE; x += 1) {
         const u = x / SIZE;
         const v = y / SIZE;
-        const [near, second] = cells(u, v);
-        const crease = clamp((second - near) * 3.2, 0, 1);
+        const du = u + 0.027 * (drift(u, v) - 0.5);
+        const dv = v + 0.016 * (drift(v, u) - 0.5);
+        const [near, second] = cells(du, dv);
+        const crease = clamp((second - near) * 2.5, 0, 1);
         const pebble = Math.pow(crease, 0.55);
         const [fineNear] = fine(u, v);
-        field[y * SIZE + x] = 0.18 + pebble * 0.62 + (1 - fineNear) * 0.08 + soft(u, v) * 0.14;
+        field[y * SIZE + x] = 0.2 + pebble * 0.39 + (1 - fineNear) * 0.13 + soft(u, v) * 0.26;
       }
     }
   },
@@ -149,7 +154,11 @@ const HEIGHT_FIELDS = {
         const u = x / SIZE;
         const v = y / SIZE;
         const rib = Math.sin((y + (drift(u, v) - 0.5) * 5) * Math.PI * 0.5);
-        field[y * SIZE + x] = 0.5 + rib * 0.2 + (fine(u, v) - 0.5) * 0.08;
+        // Fine warp crossing the floating weft. The longer undulation
+        // survives mip filtering when individual ribs disappear.
+        const warp = Math.sin(x * Math.PI * 0.75 + 1.4 * drift(v, u));
+        const float = Math.cos(y * Math.PI / 8 + 5 * drift(u, v));
+        field[y * SIZE + x] = 0.5 + rib * 0.135 + float * 0.085 + warp * 0.044 + (fine(u, v) - 0.5) * 0.08;
       }
     }
   },
@@ -430,7 +439,9 @@ export function getMaterialMaps(kind) {
       const dy = (sample(x, y + 1) - sample(x, y - 1)) * look.slope;
       const length = Math.hypot(dx, dy, 1);
       normalImage.data[pixel] = Math.round(((-dx / length) * 0.5 + 0.5) * 255);
-      normalImage.data[pixel + 1] = Math.round(((-dy / length) * 0.5 + 0.5) * 255);
+      // CanvasTexture flips Y on upload. Up in UV space is the previous
+      // scanline, so the normal's tangent Y component has the opposite sign.
+      normalImage.data[pixel + 1] = Math.round(((dy / length) * 0.5 + 0.5) * 255);
       normalImage.data[pixel + 2] = Math.round(((1 / length) * 0.5 + 0.5) * 255);
       normalImage.data[pixel + 3] = 255;
       // Leather is shinier on the raised pebbles; woven stock is rougher on the threads.

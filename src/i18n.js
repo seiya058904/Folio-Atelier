@@ -261,7 +261,7 @@ const ZH = {
   "Corner marks": "角标", "Deco corners": "装饰角", "Flourished corners": "花饰角", "Beaded": "连珠",
   "Greek key": "希腊回纹", "Scalloped": "扇贝边", "Lozenge": "菱形", "Arch": "拱门", "Tooled fillets": "烫金线框", "Leaf roll": "叶纹滚边", "Corner fleurons": "角花", "Title panel": "书名贴签",
   "Nested brackets": "嵌套括号", "Crossing paths": "交错路径", "Caret & staves": "尖角与谱线", "Orbits": "轨道",
-  "Modules": "模块", "Nested frames": "嵌套方框", "Drafting compass": "圆规", "Sunburst": "旭日",
+  "Modules": "模块", "Nested frames": "嵌套方框", "Drafting compass": "圆规", "Split prism": "折光棱镜", "Sunburst": "旭日",
   "Laurel wreath": "月桂花环", "Moon phases": "月相", "Waves": "波浪", "Compass star": "罗盘星",
   "Botanical branch": "枝叶", "Diamond lattice": "菱形格", "Monogram": "字母徽", "Seal": "印章",
   "Lotus": "莲花", "Auspicious cloud": "祥云", "Peaks": "山峦", "Bamboo": "竹", "Crescent & stars": "新月与星",

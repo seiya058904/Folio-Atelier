@@ -4,6 +4,18 @@ import {
   ENDPAPER_PATTERNS, FOILS, LAYOUTS, MATERIALS, PATTERNS, PRESETS, PRESET_THEMES
 } from "../src/data/presets.js";
 
+import { fitDisplayText, lineString, tokenize } from "../src/textures/text.js";
+
+test("mixed display type keeps paired punctuation and fits long names without dropping text", () => {
+  assert.deepEqual(tokenize("看《潮汐》").map((t) => t.text), ["看", "《潮", "汐》"]);
+  const title = "SoundingsAcrossTheArchipelago2026 潮生图志";
+  let px;
+  const ctx = { measureText: (text) => ({ width: px * text.length }) };
+  const fit = fitDisplayText(ctx, title, { size: 80, maxWidth: 480, maxLines: 2, setFont: (s) => { px = s; } });
+  assert.ok(fit.lines.length <= 2 && fit.lines.every((line) => line.width <= 480.5));
+  assert.equal(fit.lines.map(lineString).join("").replaceAll(" ", ""), title.replaceAll(" ", ""));
+});
+
 // Locale detection reads the page URL. The book schema otherwise runs in Node.
 globalThis.location = new URL("http://localhost/?lang=en");
 const { applyPreset, createBook, createPage, normalizeBook } = await import("../src/state/schema.js");

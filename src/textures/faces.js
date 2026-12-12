@@ -770,20 +770,37 @@ function drawPanel(layers, border, width, height) {
 function drawVerticalText(ctx, text, layer, cx, cy, room, maxSize) {
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  if (isCjk(text) && !/[A-Za-z]{2,}/.test(text)) {
-    const characters = [...text.replace(/\s+/g, "")];
+  if (isCjk(text)) {
+    // Keep ideographs upright and turn each Latin word as a single run.
+    // Two digits share one square, as in a date or volume number.
+    const runs = text.match(/[A-Za-z0-9]+(?:[.’'-][A-Za-z0-9]+)*|[^\s]/gu) || [];
+    const tracking = layer.tracking || 0;
+    const measure = (size) => {
+      ctx.font = fontString(layer, size);
+      ctx.letterSpacing = "0px";
+      return runs.map((run) => {
+        const turn = /^[A-Za-z0-9]/.test(run) ? !/^\d{1,2}$/.test(run) : /[《》「」『』（）【】…—]/.test(run);
+        const advance = turn ? ctx.measureText(run).width : size;
+        return { run, turn, pitch: advance + size * (0.12 + tracking) };
+      });
+    };
+    const height = (items) => items.reduce((sum, item) => sum + item.pitch, 0);
     let size = Math.min(layer.size, maxSize);
-    let pitch = size * (1.12 + (layer.tracking || 0));
-    if (pitch * characters.length > room) {
-      size *= room / (pitch * characters.length);
-      pitch = size * (1.12 + (layer.tracking || 0));
+    let items = measure(size);
+    if (height(items) > room) {
+      size *= room / height(items);
+      items = measure(size);
     }
-    ctx.font = fontString(layer, size);
-    ctx.letterSpacing = "0px";
-    const top = cy - (pitch * (characters.length - 1)) / 2;
-    characters.forEach((character, index) => {
-      ctx.fillText(character, cx, top + index * pitch);
-    });
+    let top = cy - height(items) / 2;
+    for (const { run, turn, pitch } of items) {
+      ctx.save();
+      ctx.translate(cx, top + pitch / 2);
+      if (turn) ctx.rotate(Math.PI / 2);
+      if (/^[，。、]$/.test(run)) ctx.translate(size * 0.45, -size * 0.55);
+      ctx.fillText(run, 0, 0, turn ? room : size);
+      ctx.restore();
+      top += pitch;
+    }
     return;
   }
   let size = Math.min(layer.size, maxSize);

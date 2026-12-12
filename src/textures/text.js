@@ -1,7 +1,8 @@
 // Canvas typesetting: tokenising (Latin words + CJK characters), line
 // breaking, tracking, justification and auto-fitting display text.
 
-const CJK = /[⺀-鿿豈-﫿＀-￯　-〿]/;
+const CJK = /[⺀-鿿豈-﫿＀-￯　-〿가-힣]|\p{Script=Han}/u;
+const OPEN = /[（【《「『“‘〈〔]$/;
 // Punctuation that must not start a line (kinsoku) – kept with the previous token.
 const NO_LINE_START = /^[,.;:!?%)\]}»”’、。，．；：！？）】》」』…—]/;
 
@@ -14,7 +15,8 @@ export function tokenize(text) {
   let word = "";
   const flush = () => {
     if (!word) return;
-    tokens.push({ text: word, space });
+    if (!space && tokens.length && OPEN.test(tokens.at(-1).text)) tokens.at(-1).text += word;
+    else tokens.push({ text: word, space });
     word = "";
     space = false;
   };
@@ -24,7 +26,7 @@ export function tokenize(text) {
       space = true;
     } else if (CJK.test(char)) {
       flush();
-      if (NO_LINE_START.test(char) && tokens.length) {
+      if (tokens.length && (NO_LINE_START.test(char) || (!space && OPEN.test(tokens.at(-1).text)))) {
         tokens[tokens.length - 1].text += char;
       } else {
         tokens.push({ text: char, space });
@@ -115,6 +117,17 @@ export function fitDisplayText(ctx, text, { size, maxWidth, maxLines = 3, minSca
     if (!overflow && lines.length <= maxLines) break;
     if (current <= size * minScale) break;
     current = Math.max(size * minScale, current * 0.92);
+  }
+  // An unbroken name or a particularly long title may still overrun
+  // a board at its preferred minimum. Preserve every character.
+  const paragraphs = String(text).split("\n").length;
+  for (let pass = 0; pass < 8 && current > 1; pass++) {
+    const widest = lines.reduce((w, line) => Math.max(w, line.width), 0);
+    const rows = Math.max(maxLines, paragraphs);
+    if (widest <= maxWidth + 0.5 && lines.length <= rows) break;
+    current = Math.max(1, current * Math.min(0.94, maxWidth / widest, Math.sqrt(rows / lines.length)));
+    setFont(current);
+    lines = breakText(ctx, text, maxWidth);
   }
   return { size: current, lines };
 }
