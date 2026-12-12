@@ -36,6 +36,7 @@ for (const preset of PRESETS) {
     assert.ok(PATTERNS.some(({ id }) => id === book.pattern.key), `unknown cover pattern ${book.pattern.key}`);
     assert.ok(ENDPAPER_PATTERNS.some(({ id }) => id === book.details.endpaper.pattern),
       `unknown endpaper pattern ${book.details.endpaper.pattern}`);
+    for (const face of ["front", "spine", "back"]) assert.deepEqual(reopened[face], book[face]);
     assert.deepEqual(reopened.material, book.material);
     assert.deepEqual(reopened.foil, book.foil);
     assert.deepEqual(reopened.pattern, book.pattern);

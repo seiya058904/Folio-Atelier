@@ -24,6 +24,19 @@ export function trimScale(book) {
   return (TRIMS.find((trim) => trim.id === book.structure?.trim) || TRIMS[2]).scale;
 }
 
+// Restore only missing basic attributes. A preset's first layer may be a
+// bottom-anchored blurb, a second foil or a hidden line. None of these
+// optional treatments should spread to unrelated stored or custom lines.
+function restoreText(layer, defaults) {
+  const template = defaults.find((item) => item.id === layer.id) || defaults[0];
+  const result = { ...layer };
+  for (const key of ["id", "source", "text", "show", "font", "size", "weight", "italic", "tracking",
+    "upper", "align", "x", "y", "width", "lineHeight", "finish", "color", "orient"]) {
+    if (!(key in result) && key in template) result[key] = template[key];
+  }
+  return result;
+}
+
 /** Structure defaults: also used to fill stored books. */
 export function defaultStructure(color = "#1d1813") {
   return {
@@ -305,6 +318,7 @@ function buildBack(preset, color) {
       align: "right", x: 0.91, y: 0.938, width: 0.6, lineHeight: 1.2, finish: "foil", color: ink
     }
   ];
+  texts.forEach((layer) => { layer.vertical = false; });
   if (spec.texts) {
     texts.forEach((layer) => {
       if (spec.texts["*"]) Object.assign(layer, spec.texts["*"]);
@@ -611,7 +625,7 @@ export function normalizeBook(value) {
       }),
       motif: { ...base[face].motif, ...(stored.motif || {}) },
       texts: Array.isArray(stored.texts) && stored.texts.length
-        ? stored.texts.map((layer) => ({ ...base[face].texts[0], vertical: false, ...layer }))
+        ? stored.texts.map((layer) => restoreText({ vertical: false, ...layer }, base[face].texts))
         : base[face].texts
     };
   });
@@ -620,7 +634,7 @@ export function normalizeBook(value) {
     ...(value.spine || {}),
     label: { ...base.spine.label, show: false, ...(value.spine?.label || {}) },
     texts: Array.isArray(value.spine?.texts) && value.spine.texts.length
-      ? value.spine.texts.map((layer) => ({ ...base.spine.texts[0], ...layer }))
+      ? value.spine.texts.map((layer) => restoreText(layer, base.spine.texts))
       : base.spine.texts
   };
   book.pages = Array.isArray(value.pages)
