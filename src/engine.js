@@ -114,6 +114,8 @@ let paginateCost = 0;
 let lazyPaintPending = false;
 // A short flourish on the open book when its whole binding changes.
 let rebindTime = 1;
+let rebindYaw = 0;
+let rebindScale = 1;
 
 let audio = { playCue() {}, unlock() {}, handleVisibility() {}, dispose() {} };
 let hooks = {};
@@ -303,6 +305,7 @@ const closingBookStartScale = new THREE.Vector3();
 const closingBookQuaternion = new THREE.Quaternion();
 const closingBookScale = new THREE.Vector3(1.09, 1.09, 1.09);
 const closingMotionPosition = new THREE.Vector3();
+let closingMotionScale = 1;
 const closingMotionQuaternion = new THREE.Quaternion();
 const closingCameraPosition = new THREE.Vector3();
 const closingCameraTarget = new THREE.Vector3();
@@ -1166,6 +1169,9 @@ function flushRepaints() {
     if (books[selectedIndex] === rig.data) applySelectedTheme();
     if (rig !== activeBook) return;
     if (entry.dirty.has("all") && mode === "detail" && !reducedMotion) {
+      // A second choice inherits the current pose, including hand tilt.
+      rebindYaw = rig.motion.rotation.y;
+      rebindScale = rig.motion.scale.x;
       rebindTime = 0;
       kickRibbon(0.7);
     }
@@ -2328,6 +2334,10 @@ function closeDetail() {
   closingBookStartQuaternion.copy(activeBook.root.quaternion);
   closingBookStartScale.copy(activeBook.root.scale);
   closingMotionPosition.copy(activeBook.motion.position);
+  closingMotionScale = activeBook.motion.scale.x;
+  // The return now owns this pose. An unfinished swing would otherwise
+  // keep the shelf awake and block draft sharpening indefinitely.
+  rebindTime = 1;
   closingMotionQuaternion.copy(activeBook.motion.quaternion);
   closingCameraPosition.copy(camera.position);
   closingCameraTarget.copy(interruptingOpening ? transitionCameraTarget : controls.target);
@@ -2662,8 +2672,10 @@ function updateRebind(delta) {
   rebindTime = Math.min(1, rebindTime + delta / 0.62);
   motion = true;
   const swing = Math.sin(Math.PI * rebindTime) * (1 - rebindTime);
-  activeBook.motion.rotation.y = swing * 0.42;
-  activeBook.motion.scale.setScalar(1 - Math.sin(Math.PI * rebindTime) * 0.035);
+  const carry = 1 - smootherstep(rebindTime);
+  activeBook.motion.rotation.y = rebindYaw * carry + swing * Math.max(0, 0.42 - 3 * Math.max(0, rebindYaw));
+  const dip = Math.max(0, 0.035 - (1 - rebindScale));
+  activeBook.motion.scale.setScalar(1 + (rebindScale - 1) * carry - Math.sin(Math.PI * rebindTime) * dip);
   if (rebindTime >= 1) {
     activeBook.motion.rotation.y = 0;
     activeBook.motion.scale.setScalar(1);
@@ -4200,6 +4212,7 @@ function applyClosingPose(progress) {
     closingBookScale,
     eased
   );
+  activeBook.motion.scale.setScalar(1 + (closingMotionScale - 1) * (1 - eased));
   activeBook.motion.position.lerpVectors(
     closingMotionPosition,
     restingMotionPosition,
