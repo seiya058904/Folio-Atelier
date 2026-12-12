@@ -62,6 +62,7 @@ import {
   textArea,
   textField,
   tiles,
+  wireThemeKeys,
   toggle
 } from "./controls.js";
 import { ICONS, busy, downloadBlob, h, icon, pickFile, toast } from "./dom.js";
@@ -852,6 +853,9 @@ export function createStudioUi({ store, engine, audio }) {
       presetTiles.querySelectorAll("[role='radio']").forEach((btn) => {
         btn.hidden = filtered && btn.dataset.theme !== entry.id;
       });
+      const visible = [...presetTiles.querySelectorAll("[role='radio']:not([hidden])")];
+      const entryPoint = visible.find((btn) => btn.getAttribute("aria-checked") === "true") || visible[0];
+      visible.forEach((btn) => { btn.tabIndex = btn === entryPoint ? 0 : -1; });
       refreshThumbs();
     };
     themeBar.replaceChildren(...PRESET_THEMES.map((entry) => h("button", {
@@ -865,6 +869,7 @@ export function createStudioUi({ store, engine, audio }) {
         applyStudioTheme(entry.id);
       }
     })));
+    wireThemeKeys(themeBar);
     applyStudioTheme(studioPresetTheme);
 
     const activePreset = getPreset(current.preset);
@@ -1180,7 +1185,7 @@ export function createStudioUi({ store, engine, audio }) {
 
   /* ----- sharing ----- */
 
-  const fileName = (suffix) => `${(book().title || "book").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "book"}${suffix}`;
+  const fileName = (suffix, source = book()) => `${(source.title || "book").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "book"}${suffix}`;
   let sharing = false;
 
   /** Run one export at a time, with a word while it works. */
@@ -1223,19 +1228,20 @@ export function createStudioUi({ store, engine, audio }) {
 
   function sharePdf() {
     share("Printing the pages…", async () => {
-      const current = book();
+      const current = deepClone(book());
       await Promise.race([
         ensureFonts(pageFontRuns(current)),
         new Promise((resolve) => setTimeout(resolve, 2500))
       ]);
       const flat = paginate(current);
-      const plateIds = [...new Set(flat.map((entry) => entry.image).filter(Boolean))];
+      const plateIds = [...new Set(flat.map((entry) => entry.page?.image).filter(Boolean))];
       if (plateIds.length) {
         await Promise.all(plateIds.map((id) => new Promise((resolve) => {
           if (getImage(id, resolve)) resolve();
           else setTimeout(resolve, 2500);
         })));
       }
+      if (plateIds.some((id) => !getImage(id))) throw new Error("Missing plate");
       const width = PAGE_SIZE.width * 2;
       const height = PAGE_SIZE.height * 2;
       const canvas = document.createElement("canvas");
@@ -1254,19 +1260,19 @@ export function createStudioUi({ store, engine, audio }) {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }
       if (!pages.length) throw new Error("no pages");
-      downloadBlob(buildPdf(pages, { title: current.title }), fileName(".pdf"));
-      toast(t("Saved {name}", { name: fileName(".pdf") }));
+      downloadBlob(buildPdf(pages, { title: current.title }), fileName(".pdf", current));
+      toast(t("Saved {name}", { name: fileName(".pdf", current) }));
     });
   }
 
   function shareFolio() {
     share("Exporting…", async () => {
-      const current = book();
+      const current = deepClone(book());
       if (!current) return;
       const images = {};
       for (const id of bookImageIds(current)) {
         const blob = await getImageBlob(id).catch(() => null);
-        if (!blob) continue;
+        if (!blob) throw new Error("Missing book image");
         images[id] = await new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(reader.result);
@@ -1275,7 +1281,7 @@ export function createStudioUi({ store, engine, audio }) {
         });
       }
       const payload = { format: "folio-atelier", version: 1, exportedAt: new Date().toISOString(), book: current, images };
-      const name = fileName(".folio");
+      const name = fileName(".folio", current);
       downloadBlob(new Blob([JSON.stringify(payload)], { type: "application/json" }), name);
       toast(t("Exported {name}.folio", { name: name.replace(/\.folio$/, "") }));
     });

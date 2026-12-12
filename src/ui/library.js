@@ -14,7 +14,7 @@ import {
 } from "../state/schema.js";
 import { whenIdle } from "../motion.js";
 import { pad, uid } from "../util.js";
-import { segmented, toggle } from "./controls.js";
+import { segmented, toggle, wireThemeKeys } from "./controls.js";
 import { busy, clearNotice, confirmDialog, downloadBlob, h, notice, pickFile, toast } from "./dom.js";
 import { drawCoverThumb } from "./thumbs.js";
 
@@ -109,6 +109,9 @@ export function createLibraryUi({ store, engine, audio }) {
 
   /* ----- begin a book ----- */
 
+  // All designs preview the same sheet. A keystroke must not reshuffle
+  // the paper fibres or the contour map under the lettering.
+  let sheetSeed = createBook().seed;
   function sampleBook(presetId) {
     const preset = getPreset(presetId);
     const typedTitle = nameInput.value.trim();
@@ -118,7 +121,7 @@ export function createLibraryUi({ store, engine, audio }) {
     const author = typedTitle
       ? typedAuthor
       : (typedAuthor || (zh ? preset.specimen?.authorZh : preset.specimen?.authorEn) || "");
-    return createBook({ presetId, title, author });
+    return { ...createBook({ presetId, title, author }), seed: sheetSeed };
   }
 
   // The preset covers are painted in idle time after the shelf is up (a
@@ -136,13 +139,20 @@ export function createLibraryUi({ store, engine, audio }) {
 
   function queuePresetThumbs() {
     thumbsQueued = true;
-    pendingThumbs = [...presetGrid.querySelectorAll("canvas")];
+    pendingThumbs = [...presetGrid.querySelectorAll("button:not([hidden]) canvas")];
+    const chosen = pendingThumbs.findIndex((canvas) => canvas.dataset.preset === chosenPreset);
+    if (chosen > 0) pendingThumbs.unshift(...pendingThumbs.splice(chosen, 1));
     scheduleThumbs();
   }
 
   function scheduleThumbs() {
     if (thumbsIdle || !pendingThumbs.length) return;
-    thumbsIdle = whenIdle(paintThumbsIdle, 3000);
+    if (dialog.open) {
+      thumbsIdle = requestAnimationFrame(() => {
+        const end = performance.now() + 6;
+        paintThumbsIdle({ timeRemaining: () => end - performance.now() });
+      });
+    } else thumbsIdle = whenIdle(paintThumbsIdle, 3000);
   }
 
   function paintThumbsIdle(deadline) {
@@ -150,7 +160,7 @@ export function createLibraryUi({ store, engine, audio }) {
     // A cover is several milliseconds (more for the first of a pattern):
     // never more than two in one quiet moment.
     for (let painted = 0; pendingThumbs.length && painted < 2; painted += 1) {
-      if (painted && (deadline.didTimeout || deadline.timeRemaining() < 12)) break;
+      if (painted && (deadline.didTimeout || deadline.timeRemaining() < (dialog.open ? 1 : 12))) break;
       paintThumb(pendingThumbs.shift());
     }
     if (pendingThumbs.length) scheduleThumbs();
@@ -166,10 +176,10 @@ export function createLibraryUi({ store, engine, audio }) {
     });
   }
 
-  /** Opening the dialog: whatever idle time has not painted yet is painted now. */
-  function paintPresetThumbs() {
-    if (!thumbsQueued) queuePresetThumbs();
-    pendingThumbs.splice(0).forEach(paintThumb);
+  function refreshSamples() {
+    clearTimeout(thumbTimer);
+    thumbFonts = false;
+    queuePresetThumbs();
     loadThumbFonts();
   }
 
@@ -224,6 +234,7 @@ export function createLibraryUi({ store, engine, audio }) {
       if (visible && button.dataset.value === chosenPreset) chosenVisible = true;
     });
     if (!chosenVisible && firstVisible) choosePreset(firstVisible);
+    if (dialog.open) refreshSamples();
   }
 
   function buildThemeTabs() {
@@ -298,7 +309,8 @@ export function createLibraryUi({ store, engine, audio }) {
     dialog.returnValue = "cancel";
     dialog.showModal();
     engine.prepareFirstBook();
-    paintPresetThumbs();
+    if (!thumbsQueued) refreshSamples();
+    loadThumbFonts();
     nameInput.focus();
   }
 
@@ -308,6 +320,7 @@ export function createLibraryUi({ store, engine, audio }) {
       title: nameInput.value.trim() || t("Untitled"),
       author: authorInput.value
     });
+    book.seed = sheetSeed;
     addToShelf(book, { open: true });
   }
 
@@ -754,7 +767,16 @@ export function createLibraryUi({ store, engine, audio }) {
 
   buildPresetGrid();
   wirePresetGrid();
-  setTimeout(queuePresetThumbs, 2500);
+  wireThemeKeys(presetThemes);
+  setTimeout(() => { if (!thumbsQueued) queuePresetThumbs(); }, 2500);
+  dialog.addEventListener("close", () => {
+    clearTimeout(thumbTimer);
+    nameInput.value = "";
+    if (dialog.returnValue === "create") sheetSeed = createBook().seed;
+    thumbFonts = false;
+    thumbsQueued = false;
+    pendingThumbs = [];
+  });
   $("#create-first").addEventListener("click", openNewBookDialog);
   $("#new-book").addEventListener("click", openNewBookDialog);
   $("#import-first").addEventListener("click", importBook);
@@ -789,7 +811,7 @@ export function createLibraryUi({ store, engine, audio }) {
   }, { passive: false });
   [nameInput, authorInput].forEach((input) => input.addEventListener("input", () => {
     clearTimeout(thumbTimer);
-    thumbTimer = setTimeout(paintPresetThumbs, 160);
+    thumbTimer = setTimeout(refreshSamples, 120);
   }));
   form.addEventListener("submit", (event) => {
     if (event.submitter?.value !== "create") return;

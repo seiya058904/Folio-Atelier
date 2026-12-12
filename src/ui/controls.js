@@ -455,6 +455,22 @@ function radioGroup(container, buttons, value, onChange) {
   return mark;
 }
 
+/** Roving focus for the binding theme tabs in both pickers. */
+export function wireThemeKeys(bar) {
+  bar.addEventListener("keydown", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const tabs = [...bar.querySelectorAll('[role="tab"]')];
+    const index = tabs.indexOf(event.target);
+    if (index < 0) return;
+    const target = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const next = tabs[(target + tabs.length) % tabs.length];
+    next.focus();
+    next.click();
+  });
+}
+
 export function segmented({ label, value, options, onChange }) {
   const buttons = options.map((option) => h("button", {
     type: "button",

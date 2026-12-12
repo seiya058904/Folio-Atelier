@@ -1353,7 +1353,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     seal.position.set(d.width * (spec.x ?? 0.76), d.height * (0.5 - (spec.y ?? 0.82)), d.board * 0.5 + 0.0006);
     sealMaterial.color.set(spec.color || "#7a1c17");
     const motifKey = hasMotif(spec.motif) ? spec.motif : "";
-    const letter = (spec.letter || rig.data.title || "").trim().slice(0, 1).toUpperCase();
+    const letter = ([...(spec.letter || rig.data.title || "").trim()][0] || "").toUpperCase();
     const nextKey = motifKey ? `m:${motifKey}:${rig.data.title || ""}` : `l:${letter}`;
     if (nextKey === sealKey) return;
     sealKey = nextKey;
@@ -1665,7 +1665,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       size -= 4;
       ctx.font = `500 ${size}px "Cormorant Garamond", "Noto Serif SC", serif`;
     }
-    ctx.fillText(title, 256, author ? 136 : 160);
+    ctx.fillText(title, 256, author ? 136 : 160, 410);
     if (author) {
       ctx.strokeStyle = "rgba(94, 76, 58, 0.32)";
       ctx.lineWidth = 1;
@@ -1675,7 +1675,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       ctx.stroke();
       ctx.font = `400 25px "Cormorant Garamond", "Noto Serif SC", serif`;
       ctx.fillStyle = "#5e4c3a";
-      ctx.fillText(author, 256, 218);
+      ctx.fillText(author, 256, 218, 410);
     }
     caseLabelTexture.needsUpdate = true;
   }

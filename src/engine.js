@@ -2744,28 +2744,48 @@ function renderFrame() {
 
 let lastCapture = null;
 
+function settleCapture() {
+  if (!activeBook || mode !== "detail") return;
+  flushRepaints();
+  if (readingOpen) {
+    flushPageRefresh();
+    printDeferredLeaf();
+    flushLeafQueue();
+  }
+  // A turntable exposes the hidden boards too. Finish any pending draft
+  // and cross-fade before reading the first pixel.
+  if (draftRigs.has(activeBook)) {
+    activeBook.repaint();
+    draftRigs.delete(activeBook);
+  }
+  activeBook.stepSwaps(Infinity);
+  requestFrame();
+}
+
 /** The view as it is now, as a centered full-resolution PNG. */
 function capturePicture() {
   if (!renderer || !camera) return Promise.resolve(null);
+  settleCapture();
   const savedScale = renderScale;
   const savedView = camera.view ? { ...camera.view } : null;
   const recenter = mode === "detail" && !photoMode && savedView?.enabled;
-  if (savedScale !== 1) applyRenderScale(1);
-  if (recenter) {
-    camera.clearViewOffset();
-    camera.updateProjectionMatrix();
+  try {
+    if (savedScale !== 1) applyRenderScale(1);
+    if (recenter) {
+      camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
+    shadowHold = Math.max(shadowHold, 1);
+    renderFrame();
+    return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  } finally {
+    if (recenter) {
+      camera.setViewOffset(savedView.fullWidth, savedView.fullHeight, savedView.offsetX, savedView.offsetY, savedView.width, savedView.height);
+      camera.updateProjectionMatrix();
+    }
+    if (savedScale !== 1) applyRenderScale(savedScale);
+    if (recenter || savedScale !== 1) renderFrame();
   }
-  shadowHold = Math.max(shadowHold, 1);
-  renderFrame();
-  // The drawing buffer is read in the same task as the render before restoring live state.
-  const blobPromise = new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (recenter) {
-    camera.setViewOffset(savedView.fullWidth, savedView.fullHeight, savedView.offsetX, savedView.offsetY, savedView.width, savedView.height);
-    camera.updateProjectionMatrix();
-  }
-  if (savedScale !== 1) applyRenderScale(savedScale);
-  if (recenter || savedScale !== 1) renderFrame();
-  return blobPromise;
 }
 
 const STUDIO_BACKDROPS = {
@@ -2875,6 +2895,7 @@ function setPhotoBackdrop(next = "match") {
  */
 function captureStudioPhoto({ aspect = 4 / 5, maxEdge = 1800, backdrop = "match", cropHeightRatio = 0.78 } = {}) {
   if (!renderer || !scene || !camera) return null;
+  settleCapture();
   const safeAspect = clamp(Number(aspect) || 0.8, 0.4, 2.2);
   const edge = clamp(Math.round(Number(maxEdge) || 1800), 600, 2400);
   const outW = safeAspect >= 1 ? edge : Math.round(edge * safeAspect);
@@ -3006,6 +3027,7 @@ function captureStudioPhoto({ aspect = 4 / 5, maxEdge = 1800, backdrop = "match"
  */
 function captureTurntable({ frames = 36, size = 360 } = {}) {
   if (!activeBook || mode !== "detail" || !renderer) return [];
+  settleCapture();
   const rig = activeBook;
   const start = rig.root.rotation.y;
   const savedScale = renderScale;
