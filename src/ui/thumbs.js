@@ -191,6 +191,7 @@ export function drawCoverThumb(canvas, book, onAsset) {
   if (second) {
     const tinted = foil.getImageData(0, 0, width, height);
     const [r, g, b] = hexToRgb(book.foil.second);
+    const lightness = Math.max(1, hexLightness(book.foil.color));
     const mask = second.data;
     const out = tinted.data;
     for (let index = 0; index < out.length; index += 4) {
@@ -198,7 +199,7 @@ export function drawCoverThumb(canvas, book, onAsset) {
       const amount = 1 - mask[index + 1] / Math.max(1, mask[index]);
       if (amount <= 0.02) continue;
       // Keep the sheen's light and shade, in the second colour.
-      const shade = (out[index] + out[index + 1] + out[index + 2]) / Math.max(1, hexLightness(book.foil.color));
+      const shade = (out[index] + out[index + 1] + out[index + 2]) / lightness;
       out[index] += (Math.min(255, r * shade) - out[index]) * amount;
       out[index + 1] += (Math.min(255, g * shade) - out[index + 1]) * amount;
       out[index + 2] += (Math.min(255, b * shade) - out[index + 2]) * amount;

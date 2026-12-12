@@ -53,7 +53,11 @@ function worley(cells, seed) {
         const wy = ((gy % cells) + cells) % cells;
         const px = gx + points[(wy * cells + wx) * 2];
         const py = gy + points[(wy * cells + wx) * 2 + 1];
-        const distance = Math.hypot(px - x, py - y);
+        // Only the closest two cells contribute. Rank squared distances
+        // and recover linear distances once, outside the nine-cell loop.
+        const dx = px - x;
+        const dy = py - y;
+        const distance = dx * dx + dy * dy;
         if (distance < nearest) {
           second = nearest;
           nearest = distance;
@@ -62,7 +66,7 @@ function worley(cells, seed) {
         }
       }
     }
-    return [nearest, second];
+    return [Math.sqrt(nearest), Math.sqrt(second)];
   };
 }
 
@@ -437,7 +441,7 @@ export function getMaterialMaps(kind) {
       const pixel = index * 4;
       const dx = (sample(x + 1, y) - sample(x - 1, y)) * look.slope;
       const dy = (sample(x, y + 1) - sample(x, y - 1)) * look.slope;
-      const length = Math.hypot(dx, dy, 1);
+      const length = Math.sqrt(dx * dx + dy * dy + 1);
       normalImage.data[pixel] = Math.round(((-dx / length) * 0.5 + 0.5) * 255);
       // CanvasTexture flips Y on upload. Up in UV space is the previous
       // scanline, so the normal's tangent Y component has the opposite sign.

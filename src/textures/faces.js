@@ -187,14 +187,14 @@ function withFinish(layers, element, draw) {
   const { finish, color } = element;
   if (finish === "foil") {
     draw(layers.foil, leafInk(element));
-  } else if (finish === "blind") {
+  } else if (layers.base && finish === "blind") {
     const ctx = layers.base;
     ctx.save();
     ctx.translate(1.3, 1.5);
     draw(ctx, "rgba(255,255,255,0.11)");
     ctx.restore();
     draw(ctx, "rgba(0,0,0,0.3)");
-  } else {
+  } else if (layers.base) {
     draw(layers.base, color);
   }
   // Foil and blind stamps are pressed with a heated die; print lies flat.
@@ -256,10 +256,10 @@ function stampFinish(layers, mask, width, height, element, opacity) {
   const { finish, color } = element;
   if (finish === "foil") {
     stampPattern(layers.foil, mask, width, height, leafInk(element), opacity);
-  } else if (finish === "blind") {
+  } else if (layers.base && finish === "blind") {
     stampPattern(layers.base, mask, width, height, "rgb(255,255,255)", 0.08 * opacity, 1.2, 1.3);
     stampPattern(layers.base, mask, width, height, "rgb(0,0,0)", 0.27 * opacity);
-  } else {
+  } else if (layers.base) {
     stampPattern(layers.base, mask, width, height, color, opacity);
   }
   if (layers.relief && finish !== "ink") {
@@ -273,10 +273,10 @@ function paintBoard(layers, target, book, face, width, height) {
   const ctx = layers.base;
   const seed = book.seed + (face === "back" ? 3 : 0);
   const twoTone = material.binding === "quarter" || material.binding === "half";
-  paintMaterialBase(ctx, width, height, material.color, material.kind, seed, { flip: hinge === "right", overlay: fastGrain });
+  if (ctx) paintMaterialBase(ctx, width, height, material.color, material.kind, seed, { flip: hinge === "right", overlay: fastGrain });
 
   const pattern = book.pattern;
-  if (pattern && hasPattern(pattern.key)) {
+  if (pattern && hasPattern(pattern.key) && (ctx || pattern.finish === "foil" || (layers.relief && pattern.finish === "blind"))) {
     const mask = patternMask(pattern.key, target.canvas.width, target.canvas.height, { width, height }, {
       scale: pattern.scale || 1, seed: book.seed, face
     });
@@ -291,6 +291,7 @@ function paintBoard(layers, target, book, face, width, height) {
     if (clipFoil) layers.foil.restore();
   }
 
+  if (!ctx) return;
   if (twoTone) {
     const left = hinge === "left";
     ctx.save();
@@ -1026,8 +1027,8 @@ function applyWear(layers, book, width, height, face) {
   if (!wear || (!wear.scuff && !wear.fade)) return;
   const ctx = layers.base;
   const random = seededRandom(hashSeed(`wear-${book.seed}-${face}`));
-  ctx.save();
-  if (wear.fade > 0) {
+  ctx?.save();
+  if (ctx && wear.fade > 0) {
     // Light bleaches the dye: strongest along the top, and on the whole spine.
     ctx.globalCompositeOperation = "saturation";
     ctx.fillStyle = `rgba(128,128,128,${wear.fade * 0.55})`;
@@ -1041,37 +1042,44 @@ function applyWear(layers, book, width, height, face) {
     ctx.fillRect(0, 0, width, height);
   }
   if (wear.scuff > 0) {
-    ctx.globalCompositeOperation = "screen";
-    const rub = (x, y, radius, strength) => {
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      glow.addColorStop(0, `rgba(235,220,196,${strength})`);
-      glow.addColorStop(1, "rgba(235,220,196,0)");
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-    };
     const s = wear.scuff;
-    if (face === "spine") {
-      [0, height].forEach((y) => rub(width / 2, y, width * 0.9, s * 0.4));
-    } else {
-      const x = face === "front" ? width : 0;
-      [0, height].forEach((y) => rub(x, y, width * 0.16, s * 0.55));
-      // The fore-edge is rubbed along its whole length.
-      const edge = ctx.createLinearGradient(x, 0, face === "front" ? width - 26 : 26, 0);
-      edge.addColorStop(0, `rgba(235,220,196,${s * 0.28})`);
-      edge.addColorStop(1, "rgba(235,220,196,0)");
-      ctx.fillStyle = edge;
-      ctx.fillRect(face === "front" ? width - 26 : 0, 0, 26, height);
+    if (ctx) {
+      ctx.globalCompositeOperation = "screen";
+      const rub = (x, y, radius, strength) => {
+        const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
+        glow.addColorStop(0, `rgba(235,220,196,${strength})`);
+        glow.addColorStop(1, "rgba(235,220,196,0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+      };
+      if (face === "spine") {
+        [0, height].forEach((y) => rub(width / 2, y, width * 0.9, s * 0.4));
+      } else {
+        const x = face === "front" ? width : 0;
+        [0, height].forEach((y) => rub(x, y, width * 0.16, s * 0.55));
+        // The fore-edge is rubbed along its whole length.
+        const edge = ctx.createLinearGradient(x, 0, face === "front" ? width - 26 : 26, 0);
+        edge.addColorStop(0, `rgba(235,220,196,${s * 0.28})`);
+        edge.addColorStop(1, "rgba(235,220,196,0)");
+        ctx.fillStyle = edge;
+        ctx.fillRect(face === "front" ? width - 26 : 0, 0, 26, height);
+      }
     }
     // Small scratches and specks across the board.
-    ctx.globalCompositeOperation = "source-over";
+    if (ctx) ctx.globalCompositeOperation = "source-over";
     const count = Math.round(s * (face === "spine" ? 60 : 140));
     for (let index = 0; index < count; index += 1) {
-      ctx.strokeStyle = random() > 0.5 ? `rgba(255,240,215,${0.06 + random() * 0.1})` : `rgba(0,0,0,${0.05 + random() * 0.08})`;
-      ctx.lineWidth = 0.6 + random();
+      // Consume the same sequence even when only the foil is dirty:
+      // its flake positions follow the scratch samples.
+      const color = random() > 0.5 ? `rgba(255,240,215,${0.06 + random() * 0.1})` : `rgba(0,0,0,${0.05 + random() * 0.08})`;
+      const weight = 0.6 + random();
       const x = random() * width;
       const y = random() * height;
       const angle = random() * Math.PI;
       const length = 3 + random() * 18;
+      if (!ctx) continue;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = weight;
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
@@ -1093,7 +1101,7 @@ function applyWear(layers, book, width, height, face) {
     }
     foil.restore();
   }
-  ctx.restore();
+  ctx?.restore();
 }
 
 /* ---------- boards ---------- */
@@ -1111,17 +1119,19 @@ function pressGroove(layers, book, hinge, width, height) {
   const x = left ? width * GROOVE : width * (1 - GROOVE);
   const away = left ? 1 : -1;
   const ctx = layers.base;
-  ctx.save();
-  const trough = ctx.createLinearGradient(x - 7, 0, x + 7, 0);
-  trough.addColorStop(0, "rgba(0,0,0,0)");
-  trough.addColorStop(0.42, "rgba(0,0,0,0.15)");
-  trough.addColorStop(0.58, "rgba(0,0,0,0.15)");
-  trough.addColorStop(1, "rgba(0,0,0,0)");
-  ctx.fillStyle = trough;
-  ctx.fillRect(x - 7, 0, 14, height);
-  ctx.fillStyle = "rgba(255,255,255,0.07)";
-  ctx.fillRect(away > 0 ? x + 4.5 : x - 6.1, 0, 1.6, height);
-  ctx.restore();
+  if (ctx) {
+    ctx.save();
+    const trough = ctx.createLinearGradient(x - 7, 0, x + 7, 0);
+    trough.addColorStop(0, "rgba(0,0,0,0)");
+    trough.addColorStop(0.42, "rgba(0,0,0,0.15)");
+    trough.addColorStop(0.58, "rgba(0,0,0,0.15)");
+    trough.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = trough;
+    ctx.fillRect(x - 7, 0, 14, height);
+    ctx.fillStyle = "rgba(255,255,255,0.07)";
+    ctx.fillRect(away > 0 ? x + 4.5 : x - 6.1, 0, 1.6, height);
+    ctx.restore();
+  }
   if (layers.relief) {
     const relief = layers.relief;
     relief.save();
@@ -1141,10 +1151,20 @@ function commitLayers(baseTarget, foilTarget, commit) {
   if (!commit || commit.foil) foilTarget.commit();
 }
 
+// The rig already knows when the substrate is current. Do not clear
+// or rasterise it for lettering-only die changes. Pasted panels
+// and onlays still use the combined painter for their interleaved passes.
+function boardBase(book, face, target, commit) {
+  const side = book[face];
+  if (commit?.base === false && !side.onlay?.show
+    && side.border.style !== "panel" && side.border.style !== "slip") return null;
+  return begin(target, FACE_SIZE[face]);
+}
+
 export function paintFront(book, baseTarget, foilTarget, onAsset, commit, reliefTarget = null, options = {}) {
   const { width, height } = FACE_SIZE.front;
   const layers = {
-    base: begin(baseTarget, FACE_SIZE.front),
+    base: boardBase(book, "front", baseTarget, commit),
     foil: begin(foilTarget, FACE_SIZE.front),
     relief: beginRelief(reliefTarget, FACE_SIZE.front),
     tone: stampTone(book)
@@ -1153,7 +1173,7 @@ export function paintFront(book, baseTarget, foilTarget, onAsset, commit, relief
   paintBoard(layers, baseTarget, book, "front", width, height);
   drawOnlay(layers, book, front.onlay, width, height);
 
-  if (front.image?.id) {
+  if (layers.base && front.image?.id) {
     const image = getImage(front.image.id, onAsset);
     if (image) {
       const ctx = layers.base;
@@ -1210,6 +1230,7 @@ function drawBackBadge(layers, book, width, height) {
     leaf: book.back.border?.leaf || "main"
   };
   if (badge.style === "isbn") {
+    if (!layers.base) return;
     // Classic cream ISBN barcode plate tucked cleanly in the lower-right corner (clear of back title & imprint).
     const ctx = layers.base;
     const plateW = width * 0.285;
@@ -1326,7 +1347,7 @@ function drawBackBadge(layers, book, width, height) {
 export function paintBack(book, baseTarget, foilTarget, onAsset, commit, reliefTarget = null, options = {}) {
   const { width, height } = FACE_SIZE.back;
   const layers = {
-    base: begin(baseTarget, FACE_SIZE.back),
+    base: boardBase(book, "back", baseTarget, commit),
     foil: begin(foilTarget, FACE_SIZE.back),
     relief: beginRelief(reliefTarget, FACE_SIZE.back),
     tone: stampTone(book)
