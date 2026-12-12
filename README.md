@@ -51,12 +51,12 @@ foil that catches the light, and typeset pages inside, kept on your own shelf in
 
 ## 🪑 From an Empty Shelf
 
-The first visit shows an empty walnut shelf and one invitation: create your first book. Pick one of twenty-two starting bindings; everything about it can be changed afterwards, and your words and pages are kept when you switch.
+The first visit shows an empty walnut shelf and one invitation: create your first book. Type a title to preview it on twenty-five starting bindings. You can edit every binding and keep your words and pages when you switch.
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/binding-picker.png" alt="The Begin a book dialog showing twenty-two starting bindings" />
+      <img src="docs/binding-picker.png" alt="The Begin a book dialog with binding previews" />
     </td>
     <td width="50%" valign="top">
       <img src="docs/shelf.png" alt="Two finished books standing on the walnut shelf" />
@@ -74,19 +74,19 @@ The first visit shows an empty walnut shelf and one invitation: create your firs
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h3>🧶 Fifteen Covering Materials</h3>
-      <p><sub>BOOKCLOTH · BUCKRAM · LINEN · SILK · LEATHER · SUEDE · VELLUM · PAPER · VELVET · CANVAS · DENIM · CORK · SNAKESKIN · WOOD VENEER · ACRYLIC</sub></p>
+      <h3>🧶 Eighteen Covering Materials</h3>
+      <p><sub>BOOKCLOTH · BUCKRAM · LINEN · SILK · LEATHER · SUEDE · VELLUM · PAPER · VELVET · CANVAS · DENIM · CORK · SNAKESKIN · WOOD VENEER · ACRYLIC · WASHI · LACQUER · TWEED</sub></p>
       <p>Full, quarter or half binding in two colours, each with its own grain and sheen. An <strong>Age</strong> control rubs the corners and fore-edge, fades the colour in the sun and wears the foil thin.</p>
     </td>
     <td width="50%" valign="top">
-      <h3>✨ Sixteen Foils, Pressed in Relief</h3>
+      <h3>✨ Nineteen Foils, Pressed in Relief</h3>
       <p><sub>ANTIQUE GOLD · SILVER · COPPER · HOLOGRAPHIC · PEARL …</sub></p>
       <p>Adjustable metal, polish and iridescence, and a polished, matte or brushed leaf. A <strong>second foil</strong> colour lets you stamp any element in another leaf — a silver title inside a gold frame. Foil and blind stamps are <strong>debossed or embossed</strong> to the depth you choose: a height map lights them as real impressions as you orbit the book.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔶 Nineteen All-Over Patterns</h3>
+      <h3>🔶 Twenty-Four Cover Patterns</h3>
       <p><sub>STRIPES · HARLEQUIN · WAVE SCALES · LINKED CIRCLES · FRET · CLOUDS · MARBLING · PASTE PAPER · CONTOUR MAP …</sub></p>
       <p>Stamped in foil, printed, or pressed blind, and optionally carried across the spine.</p>
     </td>
@@ -101,7 +101,9 @@ The first visit shows an empty walnut shelf and one invitation: create your firs
 <a id="the-cover"></a>
 ## 🏷️ The Cover, Spine and Back
 
-Eight cover layouts (two set the title vertically), seventeen border styles — among them hand-tooled fillets, a leaf roll and corner fleurons — and thirty-three ornaments. Lay a contrasting piece of leather on the board (an **onlay**, standing proud) or set it flush (an **inlay**). Bring your own artwork as a full cover or an inset plate, zoomed and framed as you like, printed as a photograph, a **duotone**, a **halftone** dot screen or an **engraving**, and press a **wax seal** with a letter on the board. Add lettering lines with typeface, size, weight, tracking, position, direction and finish. Twenty-one typefaces are included, five of them Chinese. The spine and back are composed with the same tools, including tooled compartments between raised bands.
+In **Soundings**, a single engraving runs from the back board across the spine to the front. Under **Design → Pattern**, adjust **Swell** and **Tidal drift** to position the ridges beneath the copper sun. Choose **Tidal engraving** for the endpapers under **Details** to carry the waves inside. The waves and **Afterglow** ornament are original drawings generated in code.
+
+Twelve cover layouts, seventeen border styles — among them hand-tooled fillets, a leaf roll and corner fleurons — and forty-one ornaments. Lay a contrasting piece of leather on the board (an **onlay**, standing proud) or set it flush (an **inlay**). Bring your own artwork as a full cover or an inset plate, zoomed and framed as you like, printed as a photograph, a **duotone**, a **halftone** dot screen or an **engraving**, and press a **wax seal** with a letter on the board. Add lettering lines with typeface, size, weight, tracking, position, direction and finish. Twenty-one typefaces are included, five of them Chinese. The spine and back are composed with the same tools, including tooled compartments between raised bands.
 
 ## 📐 The Structure
 
@@ -188,6 +190,8 @@ python -m http.server 4173
 ```
 
 Then open <http://localhost:4173>. An internet connection is needed for the pinned Three.js modules and the web fonts. Force the language with `?lang=en` or `?lang=zh`.
+
+For an optional browser check with Python Playwright and Chrome installed, run `python tools/binding-proof.py http://localhost:4173/ --out ../folio-proofs`. It writes English and Chinese contact sheets, compares partial and full repaints, and checks undo, redo and idle rendering after a quick return to the shelf.
 
 ### Module map
 
