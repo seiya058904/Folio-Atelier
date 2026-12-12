@@ -346,7 +346,7 @@ export function createStudioUi({ store, engine, audio }) {
   }
 
   function requestThumb(entry) {
-    if (entry.queued) return;
+    if (!bookId || entry.queued) return;
     entry.queued = true;
     thumbQueue.push(entry);
     if (thumbPumping) return;
@@ -360,7 +360,7 @@ export function createStudioUi({ store, engine, audio }) {
       const entry = thumbQueue.shift();
       entry.queued = false;
       const { canvas } = entry;
-      if (!canvas.isConnected) continue;
+      if (!bookId || !canvas.isConnected) continue;
       const key = entry.key();
       if (key === entry.shown) continue;
       const cached = thumbCache.get(key);
@@ -2363,6 +2363,11 @@ export function createStudioUi({ store, engine, audio }) {
       document.activeElement.blur();
     }
     store.flush();
+    // The panel stays mounted during the return. Its material thumbnails
+    // depend on the open book and cannot outlive that editing session.
+    clearTimeout(thumbTimer);
+    thumbObserver.disconnect();
+    thumbQueue.length = 0;
     bookId = null;
     syncStudioChrome();
   }
