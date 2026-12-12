@@ -30,7 +30,63 @@ function star(ctx, x, y, outer, inner) {
 }
 
 // Each routine fills a width × height area; `u` is the repeat unit.
+// One engraving in unfolded coordinates. The three crops share both the
+// height and the phase of each cut. No per-book jitter at the joints.
+function soundings(ctx, width, height, unit, random, { face, scale }) {
+  const start = face === "back" ? -960 : face === "spine" ? -192 : 0;
+  const span = face === "spine" ? 192 : 768;
+  const icon = width === height;
+  ctx.scale(width / span, height / (icon ? 600 : 1152));
+  ctx.translate(-start, icon ? -500 : 0);
+  const amplitude = 1 + 0.24 * Math.log2(Math.min(2.4, Math.max(0.5, scale)));
+  const { sin, cos } = Math;
+  // Compress the cuts towards the foot of each bank. Vary the bite of
+  // the burin along its path so the light side dissolves into the ground.
+  for (let bank = 0; bank < 4; bank++) {
+    const phase = bank * 2.24;
+    const count = 12 + bank * 3;
+    const samples = [];
+    for (let x = start - 4; x <= start + span + 4; x += 4) {
+      const a = x * 0.008 + phase;
+      const crest = 62 * sin(a) + 32 * cos(1.81 * a + phase) + 13 * sin(3.1 * a);
+      const ripple = 4 * sin(7 * a + phase) + 2 * cos(13 * a);
+      samples.push({ x, a, crest, ripple });
+    }
+    // Knock out the bank behind this one, leaving a hairline of silk
+    // between silhouettes even at the largest swell.
+    if (bank) {
+      ctx.globalCompositeOperation = "destination-out";
+      ctx.beginPath();
+      ctx.moveTo(start - 4, 1152);
+      for (const { x, crest, ripple } of samples) {
+        ctx.lineTo(x, 645 + bank * 147 + amplitude * (crest + ripple) - 9);
+      }
+      ctx.lineTo(start + span + 4, 1152);
+      ctx.fill();
+      ctx.globalCompositeOperation = "source-over";
+    }
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const t = i / count;
+      for (let j = 0; j < samples.length; j++) {
+        const { x, a, crest, ripple } = samples[j];
+        const y = 645 + bank * 147 + t * 133
+          + amplitude * ((crest + ripple) * (1 - t) + 15 * t * sin(a + t))
+          + 6 * sin(a * 3 + t * 5) * t;
+        const weight = i === 0 ? 3.6 : (1 - t * 0.64) * (2.4 + 1.9 * sin(a * 1.6 + t * 3));
+        samples[j].bottom = y + weight;
+        if (j === 0) ctx.moveTo(x, y - weight);
+        else ctx.lineTo(x, y - weight);
+      }
+      for (let j = samples.length - 1; j >= 0; j--) ctx.lineTo(samples[j].x, samples[j].bottom);
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+}
+
 const DRAW = {
+  soundings,
   pinstripe(ctx, w, h, u) {
     for (let x = u * 0.18; x < w; x += u * 0.36) line(ctx, x, 0, x, h);
   },
@@ -603,9 +659,10 @@ const CACHE_LIMIT = 10;
  * A white-on-transparent mask of a pattern, `pixelWidth` × `pixelHeight`,
  * laid out on a `logical` sheet. Recent masks are cached.
  */
-export function patternMask(key, pixelWidth, pixelHeight, logical, { scale = 1, unit = 58, lineWidth = 1.5, seed = 1 } = {}) {
+export function patternMask(key, pixelWidth, pixelHeight, logical, { scale = 1, unit = 58, lineWidth = 1.5, seed = 1, face = "front" } = {}) {
   if (!DRAW[key]) return null;
-  const id = [key, pixelWidth, pixelHeight, logical.width, logical.height, scale.toFixed(2), unit, lineWidth, seed].join("|");
+  if (key === "soundings") seed = 1;
+  const id = [key, key === "soundings" ? face : "", pixelWidth, pixelHeight, logical.width, logical.height, scale.toFixed(2), unit, lineWidth, seed].join("|");
   const cached = cache.get(id);
   if (cached) {
     cache.delete(id);
@@ -620,11 +677,11 @@ export function patternMask(key, pixelWidth, pixelHeight, logical, { scale = 1, 
   ctx.strokeStyle = "#ffffff";
   ctx.fillStyle = "#ffffff";
   ctx.lineWidth = lineWidth;
-  DRAW[key](ctx, logical.width, logical.height, unit * scale, seededRandom(seed * 7919 + 13));
+  DRAW[key](ctx, logical.width, logical.height, unit * scale, seededRandom(seed * 7919 + 13), { face, scale });
   // Identity for the tint cache, and a way to get the same mask at another
   // size (the relief layer is half the size of the board).
   canvas.maskId = id;
-  canvas.remake = (width, height) => patternMask(key, width, height, logical, { scale, unit, lineWidth, seed });
+  canvas.remake = (width, height) => patternMask(key, width, height, logical, { scale, unit, lineWidth, seed, face });
   cache.set(id, canvas);
   if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
   return canvas;

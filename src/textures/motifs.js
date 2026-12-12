@@ -1135,6 +1135,26 @@ const DRAW = {
     }
   },
 
+  // A broken reflection cut from a solid disc. Keep the strokes broad
+  // enough to survive the smaller impression on the title page.
+  afterglow(ctx, cx, cy, size) {
+    ctx.translate(cx, cy);
+    ctx.scale(size, size);
+    ctx.beginPath();
+    ctx.arc(0, -0.12, 0.78, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.fill();
+    for (let i = 0; i < 7; i++) {
+      const y = 0.16 + i * 0.112;
+      const r = 0.94 - i * 0.118;
+      const x = Math.sin(i * 4) * 0.09;
+      ctx.beginPath();
+      ctx.moveTo(x - r, y);
+      ctx.quadraticCurveTo(x, y - 0.09, x + r, y);
+      ctx.quadraticCurveTo(x, y + 0.08, x - r, y);
+      ctx.fill();
+    }
+  },
+
   // Back-cover registration rings, carried over from the original back boards.
   rings(ctx, cx, cy, size, alpha) {
     for (let ring = 0; ring < 5; ring += 1) {

@@ -278,7 +278,7 @@ function paintBoard(layers, target, book, face, width, height) {
   const pattern = book.pattern;
   if (pattern && hasPattern(pattern.key)) {
     const mask = patternMask(pattern.key, target.canvas.width, target.canvas.height, { width, height }, {
-      scale: pattern.scale || 1, seed: book.seed
+      scale: pattern.scale || 1, seed: book.seed, face
     });
     const clipFoil = pattern.finish === "foil" && twoTone;
     if (clipFoil) {
@@ -828,7 +828,7 @@ function drawTextLayer(layers, book, layer, width, height, maxWidthOverride = nu
     const fitted = fitDisplayText(ctx, text, {
       size: layer.size,
       maxWidth,
-      maxLines: isDisplay ? 3 : 14,
+      maxLines: layer.maxLines || (isDisplay ? 3 : 14),
       minScale: isDisplay ? 0.4 : 0.7,
       setFont
     });
@@ -1421,7 +1421,7 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
   const pattern = book.pattern;
   if (!twoTone && pattern?.spine && hasPattern(pattern.key)) {
     const mask = patternMask(pattern.key, baseTarget.canvas.width, baseTarget.canvas.height, { width, height }, {
-      scale: (pattern.scale || 1) * 1.3, seed: book.seed + 1
+      scale: (pattern.scale || 1) * (pattern.key === "soundings" ? 1 : 1.3), seed: book.seed + 1, face: "spine"
     });
     stampFinish(layers, mask, width, height, pattern, pattern.opacity ?? 0.6);
   }
@@ -1662,7 +1662,9 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
   }
 
   spine.texts.forEach((layer) => {
-    const room = labelled && layer.id === "spine-title" ? labelHalf * 2 - 44 : height * 0.56;
+    const room = labelled && layer.id === "spine-title"
+      ? labelHalf * 2 - 44
+      : height * Math.max(0.04, Math.min(0.56, 2 * (Math.min(layer.y, 1 - layer.y) - 0.05)));
     drawSpineText(layers, book, layer, width, height, room);
   });
   applyWear(layers, book, width, height, "spine");

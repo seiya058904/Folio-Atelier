@@ -77,6 +77,7 @@ export const BORDERS = [
 
 export const MOTIFS = [
   { id: "none", label: "None" },
+  { id: "afterglow", label: "Afterglow" },
   { id: "brackets", label: "Nested brackets" },
   { id: "paths", label: "Crossing paths" },
   { id: "caret", label: "Caret & staves" },
@@ -121,6 +122,7 @@ export const MOTIFS = [
 // All-over patterns for the boards and the endpapers.
 export const PATTERNS = [
   { id: "none", label: "None" },
+  { id: "soundings", label: "Tidal engraving" },
   { id: "pinstripe", label: "Pinstripe" },
   { id: "bands", label: "Awning stripe" },
   { id: "diagonal", label: "Diagonal" },
@@ -193,6 +195,7 @@ export const CORNER_STYLES = [
 
 export const ENDPAPER_PATTERNS = [
   { id: "grid", label: "Fine grid" },
+  { id: "soundings", label: "Tidal engraving" },
   { id: "plain", label: "Plain" },
   { id: "stripe", label: "Pinstripe" },
   { id: "dots", label: "Dots" },
@@ -398,14 +401,14 @@ export const LAYOUTS = {
   }
 };
 
-/* ---------- whole-book presets (6 curated themes × 4 flagship editions = 24) ---------- */
+/* ---------- whole-book presets ---------- */
 
 const palette = (paper, paperDeep, paperPale, ink, inkSoft, shelf, shelfDark, light, fill) => ({
   paper, paperDeep, paperPale, ink, inkSoft, wall: paper, shelf, shelfDark, light, fill
 });
 
 export const PRESET_THEMES = [
-  { id: "all", label: "All", subtitle: "Twenty-four handcrafted bindings spanning six ateliers" },
+  { id: "all", label: "All", subtitle: "Bindings from six ateliers" },
   { id: "heritage", label: "Heritage", subtitle: "Fine press leathers, vellum, gilt tooling, clasps & raised bands" },
   { id: "eastern", label: "Eastern", subtitle: "Urushi lacquer, stab stitching, imperial silk & Kyoto washi" },
   { id: "botanical", label: "Botanical", subtitle: "Herbarium linen, Highland tweed, walnut veneer & alpine cork" },
@@ -1427,6 +1430,47 @@ export const PRESETS = [
     stamp: { relief: "emboss", depth: 0.6 },
     interior: { paper: "obsidian", ink: "ivory", bodyFont: "garamond", headingFont: "cinzel", chapterStyle: "ornament" },
     palette: palette("#152422", "#0c1614", "#eaf2ef", "#edf3f0", "#9eb8b1", "#2b2019", "#130d09", "#d6efe5", "#5a9a8b")
+  },
+  {
+    id: "soundings",
+    theme: "eastern",
+    label: "Soundings",
+    note: "Petrol silk · copper sun · wraparound engraving",
+    tags: ["Panorama", "Two foils"],
+    specimen: { en: "Tidal Atlas", zh: "潮生图志", authorEn: "Mira Lin", authorZh: "林澜" },
+    material: { kind: "silk", color: "#123943" },
+    foil: { preset: "gold", color: "#ffe4af", second: "#ff8957" },
+    layout: "editorial",
+    motif: "afterglow",
+    pattern: { key: "soundings", finish: "ink", color: "#97d4c2", opacity: 0.94, spine: true },
+    frontOverrides: {
+      motif: { x: 0.73, y: 0.37, scale: 0.54, leaf: "second" },
+      texts: {
+        series: { x: 0.115, y: 0.061, width: 0.76, size: 18 },
+        title: { x: 0.11, y: 0.18, width: 0.8, size: 96, maxLines: 2, tracking: -0.015 },
+        subtitle: { x: 0.115, y: 0.31, width: 0.47, size: 19, tracking: 0.08 },
+        author: { x: 0.115, y: 0.402, width: 0.45, align: "left", size: 20, tracking: 0.15 }
+      }
+    },
+    spine: { style: "none", emblem: "none", texts: {
+      "spine-title": { y: 0.267, size: 58 },
+      "spine-mark": { show: false }, "spine-author": { show: false }
+    } },
+    back: {
+      motif: { key: "afterglow", x: 0.5, y: 0.219, scale: 0.24, leaf: "second" },
+      texts: {
+        "*": { show: false },
+        "back-imprint": { show: true, x: 0.5, y: 0.3, size: 17, align: "center" }
+      }
+    },
+    details: {
+      edge: { style: "ombre", color: "#266363" },
+      endpaper: { color: "#d2e5da", pattern: "soundings" },
+      ribbon: { show: true, color: "#bc5030" },
+      headband: { color: "#164350", striped: true, second: "#e6c998" }
+    },
+    stamp: { relief: "deboss", depth: 0.48 },
+    interior: { bodyFont: "garamond", headingFont: "cormorant" }
   }
 ];
 
