@@ -140,7 +140,44 @@ function ginkgo(ctx, detail, small) {
   fanLeaf(ctx, 17, 52, 40, 2.53);
 }
 
-const plates = { comet, ginkgo };
+// A stag shown cabossed, with the field of the shield showing through the
+// cheeks and antlers. The copper block picks out the star and the inner ear.
+function hart(ctx, detail, small) {
+  if (detail) {
+    ctx.fill(cut("M0 -89 L4 -69 L16 -78 L8 -64 L21 -60 L8 -57 L15 -44 L4 -52 L0 -32 L-4 -52 L-15 -44 L-8 -57 L-21 -60 L-8 -64 L-16 -78 L-4 -69Z"));
+  } else {
+    ctx.fill(cut("M0 -20 L5 -6 L0 20 L-5 -6Z M-11 53 Q0 49 11 53 L8 59 L0 64 L-8 59Z M-9 66 Q0 70 9 66 Q0 76 -9 66"));
+  }
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.scale(side, 1);
+    if (detail) {
+      ctx.fill(cut("M30 2 Q42 -7 57 -7 Q47 4 30 2 M7 30 Q8 16 23 7 Q15 23 7 30"));
+      if (!small) {
+        ctx.lineWidth = 1.6;
+        ctx.stroke(cut("M28 -68 Q33 -58 26 -47 M20 -37 Q12 -29 6 -28"));
+        oval(ctx, 22, -40, 1.5, 1.5);
+      }
+    } else {
+      // Curved beams, crown and brow tines. The wide cuts survive a small stamp.
+      ctx.fill(cut("M12 -19 C21 -32 50 -33 54 -55 Q57 -64 50 -78 Q61 -71 60 -57 Q74 -70 63 -94 Q78 -81 70 -60 Q86 -68 87 -91 Q96 -65 62 -47 Q55 -42 52 -38 Q83 -43 99 -66 Q92 -42 61 -35 Q29 -29 21 -15Z"));
+      ctx.fill(cut("M18 -19 Q41 -21 42 -51 Q48 -33 33 -23 Q67 -31 83 -27 Q50 -24 25 -10Z M7 -17 Q18 -29 45 -33 Q20 -24 17 -13Z"));
+      ctx.fill(cut("M22 -5 Q42 -21 69 -13 Q54 12 29 8 Q53 4 61 -10 Q43 -13 25 1Z"));
+      ctx.fill(cut("M0 -28 L5 -23 L9 -25 L10 -20 L18 -23 L26 -5 L23 3 L15 -7 L17 1 L9 -10 L11 -3Z"));
+      ctx.fill(cut("M25 -1 Q30 4 29 17 L24 13 L20 22 L17 18 L11 36 L15 34 L12 49 L7 47 Q8 29 12 25 Q19 19 25 -1Z"));
+      ctx.fill(cut("M27 15 Q23 33 18 36 L22 35 Q13 54 15 60 L10 66 L13 51 L17 45 L16 37Z M5 75 L12 71 L0 91 L0 74Z"));
+      if (!small) {
+        ctx.lineWidth = 1.35;
+        ctx.stroke(cut("M10 -29 Q34 -39 34 -52 M21 -29 Q37 -37 38 -45 M58 -31 Q79 -35 91 -44 M32 -8 Q47 -16 59 -13 M31 6 L46 4 M9 1 L16 7 L7 17 M6 8 L10 10 M4 26 L4 44 M8 31 L6 41 M1 63 L1 65"));
+        ctx.fill(cut("M29 24 Q30 41 19 53 L22 45 L17 49Z M25 53 Q18 69 10 74 Q18 64 20 58 L15 64Z"));
+        oval(ctx, 24, 9, 1.5, 2, 0.6);
+      }
+    }
+    ctx.restore();
+  }
+}
+
+const plates = { comet, ginkgo, hart };
 export const hasAccent = (key) => Object.hasOwn(plates, key);
 
 export function engrave(ctx, key, { cx, cy, size, block, small = size < 60 }) {

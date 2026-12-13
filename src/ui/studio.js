@@ -4,6 +4,7 @@
 
 import { FONTS, ensureFonts, getFont, onFontsLoaded } from "../data/fonts.js";
 import {
+  BACK_MOTIFS,
   BINDING_STYLES,
   BORDERS,
   CORNER_STYLES,
@@ -550,7 +551,7 @@ export function createStudioUi({ store, engine, audio }) {
     ];
   }
 
-  function motifEditor(face, extraOptions = []) {
+  function motifEditor(face) {
     const motif = () => book()[face].motif;
     const accent = segmented({
       label: "Engraved highlights", value: motif().accent,
@@ -562,13 +563,12 @@ export function createStudioUi({ store, engine, audio }) {
       onChange: (value) => edit(() => { motif().accent = value; }, [face])
     });
     accent.hidden = !hasAccent(motif().key);
-    const options = [...MOTIFS.slice(0, 1), ...extraOptions, ...MOTIFS.slice(1)];
     return [
       tiles({
         label: "Ornament",
         className: "tiles--motif",
         value: motif().key,
-        options,
+        options: face === "back" ? BACK_MOTIFS : MOTIFS,
         render: (option) => motifThumb(option.id),
         onChange: (value) => {
           edit(() => { motif().key = value; }, [face]);
@@ -1573,7 +1573,7 @@ export function createStudioUi({ store, engine, audio }) {
           }) : null
         ) : null
       ),
-      group("Ornament", null, ...motifEditor("back", [{ id: "rings", label: "Registration rings" }])),
+      group("Ornament", null, ...motifEditor("back")),
       group("Border", null,
         h("button", {
           class: "link-button", type: "button", text: t("Match front border"), style: { justifySelf: "start" },

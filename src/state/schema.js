@@ -299,26 +299,28 @@ function buildBack(preset, color) {
   const ink = contrastInk(color);
   const spec = preset.back || {};
   const framed = spec.border?.style && spec.border.style !== "none";
+  const margin = framed ? 0.13 : 0.09;
+  const measure = framed ? 0.74 : 0.8;
   const texts = [
     {
       id: "back-blurb", source: "custom", text: "", show: true,
       font: "cormorant", size: 30, weight: 500, italic: false, tracking: 0, upper: false,
-      align: "left", x: 0.09, y: 0.745, anchor: "bottom", width: 0.74, lineHeight: 1.3, finish: "foil", color: ink
+      align: "left", x: margin, y: 0.745, anchor: "bottom", width: 0.74, lineHeight: 1.3, finish: "foil", color: ink
     },
     {
       id: "back-title", source: "title", text: "", show: !preset.blank,
       font: "cormorant", size: 56, weight: 500, italic: false, tracking: 0, upper: false,
-      align: "left", x: 0.09, y: 0.804, width: 0.8, maxLines: 2, lineHeight: 1.05, finish: "foil", color: ink
+      align: "left", x: margin, y: 0.804, width: measure, maxLines: 2, lineHeight: 1.05, finish: "foil", color: ink
     },
     {
       id: "back-author", source: "author", text: "", show: !preset.blank,
       font: "inter", size: 15, weight: 500, italic: false, tracking: 0.2, upper: true,
-      align: "left", x: 0.092, y: 0.867, width: 0.8, maxLines: 2, lineHeight: 1.2, finish: "foil", color: ink
+      align: "left", x: margin + 0.002, y: 0.867, width: measure, maxLines: 2, lineHeight: 1.2, finish: "foil", color: ink
     },
     {
       id: "back-imprint", source: "custom", text: "Folio Atelier", show: !preset.blank,
       font: "inter", size: 14, weight: 500, italic: false, tracking: 0.22, upper: true,
-      align: "right", x: framed ? 0.87 : 0.91, y: framed ? 0.898 : 0.938, width: 0.6, lineHeight: 1.2, finish: "foil", color: ink
+      align: "right", x: 1 - margin, y: framed ? 0.898 : 0.938, width: 0.6, lineHeight: 1.2, finish: "foil", color: ink
     }
   ];
   texts.forEach((layer) => { layer.vertical = false; });

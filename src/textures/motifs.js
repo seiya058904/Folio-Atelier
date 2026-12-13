@@ -670,6 +670,34 @@ const DRAW = {
   },
 
   key(ctx, cx, cy, size) {
+    // Keep a legible silhouette for tiny printer's marks. On a full board,
+    // pierce the bow like a rose window and cut alternating wards in the bit.
+    if (size >= 60) {
+      ctx.translate(cx, cy);
+      ctx.scale(size / 100, size / 100);
+      ctx.lineWidth = 2.4;
+      for (const radius of [36, 31, 10]) {
+        ctx.beginPath();
+        ctx.arc(0, -62, radius, 0, TAU);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 8; i++) {
+        const angle = TAU * i / 8;
+        leaf(ctx, 11 * Math.cos(angle), -62 + 11 * Math.sin(angle), 19, 9, angle);
+      }
+      ctx.fillRect(-6, -26, 12, 10);
+      ctx.fillRect(-12, -17, 24, 5);
+      ctx.fillRect(-9, -9, 18, 3);
+      ctx.strokeRect(-4, -4, 8, 98);
+      for (const y of [46, 52, 94]) ctx.fillRect(-8, y, 16, 3);
+      ctx.beginPath();
+      ctx.moveTo(4, 59);
+      for (const [x, y] of [[34,59],[34,70],[27,70],[27,65],[21,65],[21,76],[31,76],
+        [31,82],[21,82],[21,88],[27,88],[27,86],[34,86],[34,94],[4,94],[4,87],
+        [12,87],[12,80],[4,80],[4,74],[12,74],[12,66],[4,66]]) ctx.lineTo(x, y);
+      ctx.fill();
+      return;
+    }
     ctx.beginPath();
     ctx.arc(cx, cy - size * 0.62, size * 0.34, 0, TAU);
     ctx.stroke();

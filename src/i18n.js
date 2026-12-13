@@ -490,6 +490,7 @@ const ZH = {
   "Rotation": "旋转",
   "Pair long columns": "长文分两列",
   "Ginkgo": "银杏", "Ginkgo branch": "银杏枝", "Falling leaves": "落叶",
+  "Star and stag": "星芒与鹿",
   "Plum lacquer · gold fans · vermilion fruit": "绛紫漆面 · 金叶朱果",
   "Soundings": "潮汐录", "Afterglow": "落照", "Tidal engraving": "潮纹刻版",
   "Petrol silk · copper sun · wraparound engraving": "深青丝绸 · 赤铜落日 · 通景刻版",

@@ -80,6 +80,7 @@ export const MOTIFS = [
   { id: "afterglow", label: "Afterglow" },
   { id: "comet", label: "Comet moth" },
   { id: "ginkgo", label: "Ginkgo branch" },
+  { id: "hart", label: "Star and stag" },
   { id: "brackets", label: "Nested brackets" },
   { id: "paths", label: "Crossing paths" },
   { id: "caret", label: "Caret & staves" },
@@ -121,6 +122,8 @@ export const MOTIFS = [
   { id: "archway", label: "Archway" },
   { id: "rose", label: "Tudor rose" }
 ];
+
+export const BACK_MOTIFS = [MOTIFS[0], { id: "rings", label: "Registration rings" }, ...MOTIFS.slice(1)];
 
 // All-over patterns for the boards and the endpapers.
 export const PATTERNS = [
@@ -482,7 +485,7 @@ export const PRESETS = [
     material: { kind: "leather", color: "#4d1519" },
     foil: { preset: "antique", color: "#f3ca78", second: "#de8e5c", texture: "brushed" },
     layout: "crest",
-    motif: "archway",
+    motif: "hart",
     border: "arch",
     frontOverrides: {
       border: { inset: 0.072 },
@@ -490,10 +493,10 @@ export const PRESETS = [
         show: true, mode: "inlay", shape: "shield", kind: "leather", border: true,
         color: "#260b0e", x: 0.5, y: 0.515, width: 0.52, height: 0.36
       },
-      motif: { y: 0.505, scale: 0.9 },
+      motif: { y: 0.505, scale: 1.01, accent: "second" },
       texts: {
         series: { y: 0.115 },
-        title: { font: "cinzel", size: 58, y: 0.21, width: 0.72 },
+        title: { font: "cinzel", size: 58, y: 0.222, width: 0.65, maxLines: 2 },
         subtitle: { y: 0.785, leaf: "second" },
         author: { y: 0.87 }
       }

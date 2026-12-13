@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  ENDPAPER_PATTERNS, FOILS, LAYOUTS, MATERIALS, PATTERNS, PRESETS, PRESET_THEMES
+  BACK_MOTIFS, ENDPAPER_PATTERNS, FOILS, LAYOUTS, MATERIALS, MOTIFS, PATTERNS, PRESETS, PRESET_THEMES
 } from "../src/data/presets.js";
 
+import { hasAccent } from "../src/textures/engravings.js";
+import { hasMotif } from "../src/textures/motifs.js";
 import { fitDisplayText, lineString, pairColumns, tokenize } from "../src/textures/text.js";
 
 test("paired vertical titles break between words, never inside a name or before closing punctuation", () => {
@@ -64,6 +66,15 @@ test("two-block ornaments survive saving without replacing an older collector's 
   assert.deepEqual(normalizeBook(old).front.motif, old.front.motif);
 });
 
+test("every listed ornament can be drawn and legacy inlays keep their original die", () => {
+  for (const { id } of BACK_MOTIFS) if (id !== "none") assert.ok(hasMotif(id), id);
+  const old = createBook({ presetId: "oxblood" });
+  assert.equal(old.front.motif.key, "hart");
+  old.front.motif = { key: "archway", y: 0.505, scale: 0.9 };
+  const { key, scale, angle, accent } = normalizeBook(old).front.motif;
+  assert.deepEqual([key, scale, angle, accent], ["archway", 0.9, 0, "same"]);
+});
+
 for (const preset of PRESETS) {
   test(`${preset.id}: a preset change and save reload keep the binding and manuscript`, () => {
     const book = createBook({ title: "My binding", author: "A reader" });
@@ -76,6 +87,10 @@ for (const preset of PRESETS) {
     assert.equal(reopened.title, "My binding");
     assert.equal(reopened.author, "A reader");
     assert.deepEqual(reopened.pages, [manuscript]);
+    for (const [motif, options] of [[book.front.motif, MOTIFS], [book.back.motif, BACK_MOTIFS]]) {
+      assert.ok(options.some(({ id }) => id === motif.key), motif.key);
+      if (motif.accent !== "same") assert.ok(hasAccent(motif.key), motif.key);
+    }
     assert.ok(MATERIALS.some(({ id }) => id === book.material.kind), `unknown material ${book.material.kind}`);
     assert.ok(FOILS.some(({ id }) => id === book.foil.preset), `unknown foil ${book.foil.preset}`);
     assert.ok(PATTERNS.some(({ id }) => id === book.pattern.key), `unknown cover pattern ${book.pattern.key}`);
