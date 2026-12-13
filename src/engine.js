@@ -4586,6 +4586,33 @@ function createLampPoolTexture() {
   return tex;
 }
 
+// The paper sweep receives the key but never casts into its own map.
+// Spread a fixed disk over the light's footprint (independent of shadow
+// resolution), letting a distant caster lose strength. Keep book-on-book
+// contacts and the fine grooves on the stock PCF path.
+function softenFloorShadow(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmap_pars_fragment>", `
+    #include <shadowmap_pars_fragment>
+    #ifdef USE_SHADOWMAP
+      float floorVisibility(sampler2D depths, vec2 mapSize, float bias, float radius, vec4 projected) {
+        vec3 p = projected.xyz / projected.w;
+        if (p.z > 1.0 || any(lessThan(p.xy, vec2(0.0))) || any(greaterThan(p.xy, vec2(1.0)))) return 1.0;
+        float phase = 6.283185 * fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711, 0.005838))));
+        vec2 stepDir = vec2(cos(phase), sin(phase)) * radius * 0.0046;
+        float sum = 0.0;
+        for (int i = 0; i < 16; i++) {
+          vec2 uv = p.xy + stepDir * sqrt((float(i) + 0.5) / 16.0);
+          float gap = p.z + bias - unpackRGBAToDepth(texture2D(depths, uv));
+          sum += smoothstep(0.0, 0.016, gap) * (1.0 - 0.68 * smoothstep(0.025, 0.24, gap));
+          stepDir = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * stepDir;
+        }
+        return 1.0 - sum / 16.0;
+      }
+      #define getShadow floorVisibility
+    #endif
+  `);
+}
+
 function addRoom() {
   // Matte paper floor & seamless 360-degree studio cyclorama use MeshLambertMaterial:
   // skips all 5 RectAreaLight LTC lookups on 80%+ of screen pixels while soft
@@ -4595,6 +4622,7 @@ function addRoom() {
     emissive: 0xd8c8aa,
     emissiveIntensity: 0.46
   }), "paper-floor", false, true);
+  floor.material.onBeforeCompile = softenFloorShadow;
   floor.scale.set(52, 52, 1);
   floor.rotation.x = -Math.PI * 0.5;
   floor.position.y = -0.02;
