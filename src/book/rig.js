@@ -2030,6 +2030,13 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   }
 
   /* ----- structure & look ----- */
+  // On the shelf, every trim stands on the same baseline. Once lifted,
+  // centre the boards on the pivot used for orbit, fitting and export.
+  let shelfRest = 1;
+  function alignTrim() {
+    body.position.y = d.height * 0.5 * (body.scale.y - 1) * shelfRest;
+  }
+
   function applyStructure() {
     const structure = rig.data.structure || {};
     const size = trimScale(rig.data);
@@ -2048,7 +2055,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     layoutTurnIns(backTurnIns, rounded);
     body.scale.set(size, size, 1);
     block.scale.set(1, 1, bulk);
-    body.position.y = -d.height * 0.5 * (1 - size);
+    alignTrim();
     const halfBlock = (d.depth * bulk) * 0.5;
     frontPivot.position.z = halfBlock + d.board * 0.5;
     backPivot.position.z = -halfBlock - d.board * 0.5;
@@ -2567,7 +2574,6 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   // Organic flexible bend + shelf-rest floor deflection on draped satin ribbons,
   // with inline analytical normals (zero computeVertexNormals cost!).
   let lastRibbonAngle = 999;
-  let ribbonShelfRest = 1;
   let lastRibbonRest = -1;
   function bendRibbon(geo, base, angle, length, anchorY, rest) {
     const pos = geo.attributes.position;
@@ -2655,25 +2661,26 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   function updateRibbonGeometry(force = false) {
     const angle = lastRibbonAngle === 999 ? 0 : lastRibbonAngle;
-    if (!force && Math.abs(ribbonShelfRest - lastRibbonRest) < 0.001) return;
-    lastRibbonRest = ribbonShelfRest;
-    if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, ribbonShelfRest);
-    if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, ribbonShelfRest);
+    if (!force && Math.abs(shelfRest - lastRibbonRest) < 0.001) return;
+    lastRibbonRest = shelfRest;
+    if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, shelfRest);
+    if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, shelfRest);
   }
 
-  function setRibbonShelfRest(amount) {
+  function setShelfRest(amount) {
     const next = clamp(amount, 0, 1);
-    if (Math.abs(next - ribbonShelfRest) < 0.001 && Math.abs(next - lastRibbonRest) < 0.001) return;
-    ribbonShelfRest = next;
+    if (Math.abs(next - shelfRest) < 0.001 && Math.abs(next - lastRibbonRest) < 0.001) return;
+    shelfRest = next;
+    alignTrim();
     updateRibbonGeometry(true);
   }
 
   function swayRibbon(angle) {
-    if (Math.abs(angle - lastRibbonAngle) < 0.0005 && Math.abs(ribbonShelfRest - lastRibbonRest) < 0.001) return;
+    if (Math.abs(angle - lastRibbonAngle) < 0.0005 && Math.abs(shelfRest - lastRibbonRest) < 0.001) return;
     lastRibbonAngle = angle;
-    lastRibbonRest = ribbonShelfRest;
-    if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, ribbonShelfRest);
-    if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, ribbonShelfRest);
+    lastRibbonRest = shelfRest;
+    if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, shelfRest);
+    if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, shelfRest);
   }
   // Initialize ribbon in shelf-resting posture immediately so first shelf render has zero wood clipping.
   updateRibbonGeometry(true);
@@ -2761,7 +2768,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     setResolution,
     setLeafPage,
     setLeafShadows,
-    setRibbonShelfRest,
+    setShelfRest,
     swayRibbon,
     updateBand,
     get hasBand() { return Boolean(rig.data.structure?.band?.show || rig.data.structure?.clasp?.show); },

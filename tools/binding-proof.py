@@ -125,19 +125,23 @@ with sync_playwright() as playwright:
             paper.get_by_role("radio", checked=False).first.click()
             page.wait_for_function("__folio.engine.debug.activeRig.frontPivot.rotation.y < -3.04")
             page.wait_for_timeout(850)
-            assert page.evaluate("""() => {
+            fits_stage = """() => {
               const { activeRig: rig, camera } = __folio.engine.debug;
               const panel = document.querySelector("#studio").getBoundingClientRect().left;
+              const top = document.querySelector("#stage-bar").getBoundingClientRect().bottom;
+              const bottom = document.querySelector("#reader-bar").getBoundingClientRect().top;
               for (const name of ["cover-art", "back-cover-art"]) {
                 const board = rig.root.getObjectByName(name);
                 const v = camera.position.clone();
                 for (const x of [-1, 1]) for (const y of [-1, 1]) {
                   v.set(x * rig.base.width/2, y * rig.base.height/2, 0).applyMatrix4(board.matrixWorld).project(camera);
-                  if (v.x < -1 || (v.x + 1) * innerWidth / 2 > panel || Math.abs(v.y) > 1) return false;
+                  const py = (1 - v.y) * innerHeight / 2;
+                  if (v.x < -1 || (v.x + 1) * innerWidth / 2 > panel || py < top || py > bottom) return false;
                 }
               }
               return true;
-            }""")
+            }"""
+            assert page.evaluate(fits_stage)
             page.click("#next-page")
             page.wait_for_function("__folio.engine.pageState.spread === 1")
             paper.get_by_role("radio", checked=False).first.click()
@@ -145,6 +149,21 @@ with sync_playwright() as playwright:
             page.get_by_role("radiogroup", name="Leaf", exact=True).get_by_role("radio", checked=False).first.click()
             page.wait_for_function("!__folio.engine.pageState.open")
             page.set_viewport_size({"width": 1440, "height": 900})
+            page.click("#tab-structure")
+            trim = page.get_by_role("radiogroup", name="Trim size", exact=True)
+            for size in ("pocket", "folio"):
+                trim.locator(f'[data-value="{size}"]').click()
+                page.wait_for_function("""trim => {
+                  const rig = __folio.engine.debug.activeRig;
+                  const body = rig.root.getObjectByName('book-body');
+                  return rig.data.structure.trim === trim &&
+                    (trim === 'folio' ? body.scale.y > 1 : body.scale.y < 1) &&
+                    Math.abs(body.position.y) < 0.001;
+                }""", arg=size)
+            page.get_by_role("slider", name="Thickness", exact=True).press("End")
+            page.click("#tab-spine")
+            page.wait_for_timeout(1600)
+            assert page.evaluate(fits_stage)
             page.click("#tab-design")
 
             # Return during a binding swing. A stranded animation used to

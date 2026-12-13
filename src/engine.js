@@ -380,8 +380,7 @@ function getInspectScale() {
   if (!activeBook) return 0.77;
   const trimMul = activeBook.trimScale || 1;
   if (sheetLayout) {
-    // Leave the head of the spine clear of the angle bar, including the
-    // slightly closer spine station. Compact phones have less clear glass.
+    // Leave the head of the spine clear of the angle bar on compact phones.
     const room = clamp((viewHeight * 0.5 - 155) / viewHeight, 0.14, 0.31);
     return 2.28 * room / Math.max(1, trimMul);
   }
@@ -1397,7 +1396,7 @@ function snapRigToShelfSlot(rig, index) {
     updateFlexiblePage(pagePivot, 0, 0, true, 0, 0);
   });
   rig.setOpacity(slot.opacity);
-  rig.setRibbonShelfRest?.(1);
+  rig.setShelfRest(1);
   rig.contactShadow.visible = true;
   rig.contactShadow.material.opacity = slot.opacity * 0.34;
   rig.hit.visible = slot.opacity > 0.12;
@@ -1480,7 +1479,7 @@ function updateShelfLayout(delta, elapsed) {
     rig.contactShadow.material.opacity = nextOpacity * 0.34;
     rig.hit.visible = nextOpacity > 0.12;
     if (!rig.root.visible) return;
-    rig.setRibbonShelfRest?.(1);
+    rig.setShelfRest(1);
     if (rig.hasBand && rig.updateBand(delta, { tug: hoveredIndex === index && !reducedMotion })) motion = true;
     if (!rig.painted) {
       // Books are painted as they come into view, at most two a frame.
@@ -2301,7 +2300,7 @@ function finishOpening() {
   controls.update();
   experience.classList.remove("is-opening");
   activeBook.setCase(0);
-  activeBook.setRibbonShelfRest?.(0);
+  activeBook.setShelfRest(0);
   updateShadowFrustum(true);
   emit("onMode", mode, activeBook.data);
   emit("onViewChange", currentViewName);
@@ -2395,7 +2394,7 @@ function finishClosing() {
   activeBook.clearLeaves();
   activeBook.flat = [];
   activeBook.setLeafShadows(false);
-  activeBook.setRibbonShelfRest?.(1);
+  activeBook.setShelfRest(1);
   activeBook.swayRibbon(0);
   activeBook.setGlint(0);
   ribbonSway.value = 0;
@@ -2429,7 +2428,7 @@ function finishClosing() {
 // view: `turn` swings around the book, `tilt` raises (-) or lowers (+) the eye.
 const VIEWS = {
   front: { turn: 0, tilt: 0, zoom: 1 },
-  spine: { turn: -1.74, tilt: 0, zoom: 0.94 },
+  spine: { turn: -1.74, tilt: 0, zoom: 1 },
   back: { turn: Math.PI - 0.42, tilt: 0, zoom: 1 },
   details: { turn: 1.02, tilt: -0.36, zoom: 1.06 },
   pages: { turn: -0.2, tilt: -0.1, zoom: 1.08 },
@@ -2464,8 +2463,12 @@ function focusView(name) {
   }
   viewTween.from.setFromVector3(scratchVector.copy(camera.position).sub(controls.target));
   viewTween.fromTarget.copy(controls.target);
+  // The spine is half a board closer to the lens. Give taller trims the
+  // extra distance needed to clear both toolbars at this station.
+  const approach = name === "spine" && !sheetLayout
+    ? 0.085 * clamp(((activeBook?.trimScale || 1) - 1) / 0.15, 0, 1) : 0;
   viewTween.to.set(
-    clamp(home.radius * view.zoom, controls.minDistance, controls.maxDistance),
+    clamp(home.radius * (view.zoom + approach), controls.minDistance, controls.maxDistance),
     clamp(home.phi + view.tilt, controls.minPolarAngle + 0.02, controls.maxPolarAngle - 0.02),
     home.theta + view.turn
   );
@@ -4977,7 +4980,7 @@ function updateTransition(delta) {
     applyOpeningPose(transitionTime);
     // A book in a slipcase slides out of it first; ribbon releases smoothly from the shelf.
     activeBook.setCase(1 - clamp(transitionTime / 0.35, 0, 1));
-    activeBook.setRibbonShelfRest?.(1 - smootherstep(clamp(transitionTime / 0.55, 0, 1)));
+    activeBook.setShelfRest(1 - smootherstep(clamp(transitionTime / 0.55, 0, 1)));
     updatePaginatedBook(activeBook, delta, 0);
     if (transitionTime >= 1) finishOpening();
   } else if (mode === "closing") {
@@ -4988,7 +4991,7 @@ function updateTransition(delta) {
     applyClosingPose(transitionTime);
     // ...and slides back in as it lands; ribbon lays gracefully onto the shelf board.
     activeBook.setCase(lerp(closingCaseStart, 1, clamp((transitionTime - 0.65) / 0.35, 0, 1)));
-    activeBook.setRibbonShelfRest?.(smootherstep(clamp((transitionTime - 0.45) / 0.55, 0, 1)));
+    activeBook.setShelfRest(smootherstep(clamp((transitionTime - 0.45) / 0.55, 0, 1)));
     updatePaginatedBook(activeBook, delta, 0);
     if (transitionTime >= 1) finishClosing();
   } else if (mode === "hero") {
