@@ -51,7 +51,7 @@ foil that catches the light, and typeset pages inside, kept on your own shelf in
 
 ## 🪑 From an Empty Shelf
 
-The first visit shows an empty walnut shelf and one invitation: create your first book. Type a title to preview it on twenty-five starting bindings. You can edit every binding and keep your words and pages when you switch.
+The first visit shows an empty walnut shelf and one invitation: create your first book. Type a title to preview it on twenty-six starting bindings. You can edit every binding and keep your words and pages when you switch.
 
 <table>
   <tr>
@@ -86,7 +86,7 @@ The first visit shows an empty walnut shelf and one invitation: create your firs
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🔶 Twenty-Four Cover Patterns</h3>
+      <h3>🔶 Twenty-Five Cover Patterns</h3>
       <p><sub>STRIPES · HARLEQUIN · WAVE SCALES · LINKED CIRCLES · FRET · CLOUDS · MARBLING · PASTE PAPER · CONTOUR MAP …</sub></p>
       <p>Stamped in foil, printed, or pressed blind, and optionally carried across the spine.</p>
     </td>
@@ -103,7 +103,11 @@ The first visit shows an empty walnut shelf and one invitation: create your firs
 
 In **Soundings**, a single engraving runs from the back board across the spine to the front. Under **Design → Pattern**, adjust **Swell** and **Tidal drift** to position the ridges beneath the copper sun. Choose **Tidal engraving** for the endpapers under **Details** to carry the waves inside. The waves and **Afterglow** ornament are original drawings generated in code.
 
-Twelve cover layouts, seventeen border styles — among them hand-tooled fillets, a leaf roll and corner fleurons — and forty-one ornaments. Lay a contrasting piece of leather on the board (an **onlay**, standing proud) or set it flush (an **inlay**). Bring your own artwork as a full cover or an inset plate, zoomed and framed as you like, printed as a photograph, a **duotone**, a **halftone** dot screen or an **engraving**, and press a **wax seal** with a letter on the board. Add lettering lines with typeface, size, weight, tracking, position, direction and finish. Twenty-one typefaces are included, five of them Chinese. The spine and back are composed with the same tools, including tooled compartments between raised bands.
+In **Ginkgo**, the branch runs off the lower board and the title reads down the open space. Under **Cover → Ornament**, rotate the branch and change **Engraved highlights** to print the fruit in the same finish or stamp it in either foil. Try **Falling leaves** on the endpapers and **Pair long columns** on a vertical title. Long inscriptions can split into two columns, read from right to left.
+
+**Herbarium** pairs a dark printed moth with bronze wing markings. **Oxblood** sets a gold stag under a copper star. All three [original two-block drawings](src/textures/engravings.js) work on either board. The earlier moth and archway remain available.
+
+Twelve cover layouts, seventeen border styles — among them hand-tooled fillets, a leaf roll and corner fleurons — and forty-four ornaments. Lay a contrasting piece of leather on the board (an **onlay**, standing proud) or set it flush (an **inlay**). Bring your own artwork as a full cover or an inset plate, zoomed and framed as you like, printed as a photograph, a **duotone**, a **halftone** dot screen or an **engraving**, and press a **wax seal** with a letter on the board. Add lettering lines with typeface, size, weight, tracking, position, direction and finish. Twenty-one typefaces are included, five of them Chinese. The spine and back are composed with the same tools, including tooled compartments between raised bands.
 
 ## 📐 The Structure
 
@@ -191,7 +195,9 @@ python -m http.server 4173
 
 Then open <http://localhost:4173>. An internet connection is needed for the pinned Three.js modules and the web fonts. Force the language with `?lang=en` or `?lang=zh`.
 
-For an optional browser check with Python Playwright and Chrome installed, run `python tools/binding-proof.py http://localhost:4173/ --out ../folio-proofs`. It writes English and Chinese contact sheets, compares partial and full repaints, and checks undo, redo and idle rendering after a quick return to the shelf.
+For a browser check with Python Playwright and Chrome installed, run `python tools/binding-proof.py http://localhost:4173/ --out ../folio-proofs`. It writes English and Chinese contact sheets, compares partial and full repaints, and checks editing, open-book framing and idle rendering after a quick return to the shelf.
+
+For repeatable library measurements, run `python tools/shelf-stress.py trial1 http://localhost:4173/ --out ../folio-proofs --fixture ../folio-proofs/shelf.json --verify`. Reuse the fixture with a new tag to test the same 96 bindings and manuscript. The first run creates the fixture.
 
 ### Module map
 
