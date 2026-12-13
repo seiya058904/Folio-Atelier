@@ -86,14 +86,67 @@ function comet(ctx, detail, small) {
   }
 }
 
-const plates = { comet };
+// An undulating margin, split lobes and veins that fork as they fan
+// out from the petiole. Use the very same block for the pastedowns.
+export function fanLeaf(ctx, x, y, radius, turn, small = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(turn);
+  ctx.scale(radius / 100, radius / 100);
+  const outline = cut("M0 0 C-28 -38 -82 -17 -94 -51 Q-84 -66 -74 -66 L-64 -61 L-71 -70 Q-60 -85 -48 -84 Q-45 -94 -27 -94 L-23 -86 L-22 -95 Q-14 -101 -6 -97 Q-2 -79 3 -67 Q4 -91 11 -100 Q24 -104 33 -96 L30 -81 L37 -96 Q54 -94 57 -83 Q75 -81 78 -66 L69 -51 L81 -61 Q93 -60 96 -45 C83 -16 27 -48 0 0Z");
+  ctx.lineWidth = small ? 3.5 : 1.8;
+  ctx.stroke(outline);
+  ctx.clip(outline);
+  const n = small ? 16 : 37;
+  ctx.beginPath();
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n - 0.5) * 2.56;
+    const dx = Math.sin(a);
+    const dy = -Math.cos(a);
+    const spread = (small ? 2.7 : 1.48) * (1.2 + 0.55 * Math.sin(11 * a));
+    ctx.moveTo(0, 1);
+    ctx.bezierCurveTo(13 * dx, -23, 52 * dx, dy * 58, dx * 117 + spread, dy * 121);
+    ctx.quadraticCurveTo(69 * dx, dy * 78, dx * 43, dy * 47 - 5);
+    ctx.quadraticCurveTo(69 * dx - spread, dy * 78, dx * 117 - spread, dy * 121);
+    ctx.bezierCurveTo(52 * dx - spread, dy * 58, 13 * dx - spread, -23, 0, 1);
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+function ginkgo(ctx, detail, small) {
+  if (small) {
+    if (detail) oval(ctx, 35, 38, 14, 16, -0.4);
+    else {
+      fanLeaf(ctx, 0, 23, 91, -0.25, true);
+      ctx.fill(cut("M-2 20 Q5 65 -24 88 Q14 68 2 20"));
+    }
+    return;
+  }
+  if (detail) {
+    ctx.fill(cut("M-37 30 Q-58 61 -39 72 Q-54 59 -37 30 M-39 32 Q-60 48 -58 59 Q-62 46 -39 32"));
+    oval(ctx, -58, 62, 6.5, 8.8, 0.38);
+    oval(ctx, -40, 73, 7.7, 9.2, -0.38);
+    oval(ctx, -18, -2, 2.8, 5.4, 0.41);
+    oval(ctx, 0, 21, 2.3, 4, 1.19);
+    return;
+  }
+  ctx.fill(cut("M-110 118 Q-57 71 -42 35 L-38 29 Q-26 11 -26 -31 Q-21 6 -33 30 L-37 34 Q-49 68 -104 125Z M-40 33 Q-16 22 17 20 Q-5 17 -37 29 M-33 27 Q-59 11 -63 12 Q-48 10 -32 24 M-35 31 Q-7 26 18 53 Q-15 31 -39 34"));
+  ctx.lineWidth = 0.95;
+  ctx.stroke(cut("M-77 100 Q-54 74 -44 54 M-39 28 Q-32 14 -30 3 M-72 78 Q-58 61 -51 44 M-31 21 Q-22 12 -18 -2"));
+  fanLeaf(ctx, -26, -29, 60, -0.28);
+  fanLeaf(ctx, 15, 20, 55, 0.78);
+  fanLeaf(ctx, -60, 12, 38, -1.69);
+  fanLeaf(ctx, 17, 52, 40, 2.53);
+}
+
+const plates = { comet, ginkgo };
 export const hasAccent = (key) => Object.hasOwn(plates, key);
 
-export function engrave(ctx, key, { cx, cy, size, block }) {
+export function engrave(ctx, key, { cx, cy, size, block, small = size < 60 }) {
   ctx.translate(cx, cy);
   ctx.scale(size / 100, size / 100);
   ctx.lineJoin = ctx.lineCap = "round";
-  const small = size < 60;
   if (block !== "accent") plates[key](ctx, false, small);
   if (block !== "key") plates[key](ctx, true, small);
 }

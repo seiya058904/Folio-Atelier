@@ -881,6 +881,7 @@ function drawMotifLayer(layers, book, motif, width, height) {
   const print = (die, block) => withFinish(layers, die, (ctx, color) => {
     drawMotif(ctx, motif.key, {
       block,
+      small: false,
       angle: motif.angle,
       cx: motif.x * width,
       cy: motif.y * height,

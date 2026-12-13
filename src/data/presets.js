@@ -79,6 +79,7 @@ export const MOTIFS = [
   { id: "none", label: "None" },
   { id: "afterglow", label: "Afterglow" },
   { id: "comet", label: "Comet moth" },
+  { id: "ginkgo", label: "Ginkgo branch" },
   { id: "brackets", label: "Nested brackets" },
   { id: "paths", label: "Crossing paths" },
   { id: "caret", label: "Caret & staves" },
@@ -125,6 +126,7 @@ export const MOTIFS = [
 export const PATTERNS = [
   { id: "none", label: "None" },
   { id: "soundings", label: "Tidal engraving" },
+  { id: "autumn", label: "Falling leaves" },
   { id: "pinstripe", label: "Pinstripe" },
   { id: "bands", label: "Awning stripe" },
   { id: "diagonal", label: "Diagonal" },
@@ -198,6 +200,7 @@ export const CORNER_STYLES = [
 export const ENDPAPER_PATTERNS = [
   { id: "grid", label: "Fine grid" },
   { id: "soundings", label: "Tidal engraving" },
+  { id: "autumn", label: "Falling leaves" },
   { id: "plain", label: "Plain" },
   { id: "stripe", label: "Pinstripe" },
   { id: "dots", label: "Dots" },
@@ -1474,6 +1477,48 @@ export const PRESETS = [
     },
     stamp: { relief: "deboss", depth: 0.48 },
     interior: { bodyFont: "garamond", headingFont: "cormorant" }
+  },
+  {
+    id: "ginkgo",
+    theme: "eastern",
+    label: "Ginkgo",
+    note: "Plum lacquer · gold fans · vermilion fruit",
+    tags: ["Vertical layout", "Two foils"],
+    specimen: { en: "Late Autumn", zh: "深秋拾叶", authorEn: "Mina Wei", authorZh: "魏明" },
+    material: { kind: "lacquer", color: "#341623" },
+    foil: { preset: "antique", color: "#ffd27f", second: "#ff6741", roughness: 0.34 },
+    layout: "column",
+    border: "none",
+    motif: "ginkgo",
+    frontOverrides: {
+      motif: { x: 0.402, y: 0.564, scale: 1.96, accent: "second" },
+      texts: {
+        series: { x: 0.14, y: 0.084, width: 0.43, align: "left", size: 16 },
+        title: { font: "cormorant", x: 0.818, y: 0.333, width: 0.51, size: 86, tracking: 0.045 },
+        subtitle: { x: 0.692, y: 0.244, width: 0.32, size: 26, tracking: 0.04 },
+        author: { x: 0.87, y: 0.901, align: "right", width: 0.55, size: 20, maxLines: 2 }
+      }
+    },
+    spine: { style: "none", emblem: "motif", texts: {
+      "spine-title": { y: 0.4, size: 64, tracking: 0.055 },
+      "spine-mark": { show: false }, "spine-author": { show: false }
+    } },
+    back: {
+      motif: { key: "ginkgo", x: 0.52, y: 0.39, scale: 0.68, angle: 28, accent: "second" },
+      texts: {
+        "back-title": { show: false }, "back-author": { show: false },
+        "back-imprint": { y: 0.9, x: 0.5, align: "center", size: 17 }
+      }
+    },
+    details: {
+      endpaper: { color: "#dba957", pattern: "autumn" },
+      edge: { style: "gilt_crimson", color: "#d4a353" },
+      ribbon: { show: true, color: "#cf3e20" },
+      headband: { color: "#531a21", striped: true, second: "#f9c253" }
+    },
+    structure: { trim: "crown", bulk: 0.83 },
+    stamp: { relief: "deboss", depth: 0.32 },
+    interior: { paper: "rice", ink: "sepia", bodyFont: "garamond", headingFont: "cormorant", chapterStyle: "ornament" }
   }
 ];
 

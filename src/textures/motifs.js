@@ -1229,7 +1229,7 @@ export const hasMotif = (key) => Object.hasOwn(DRAW, key) || hasAccent(key);
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {string} key motif id
- * @param {{cx:number, cy:number, size:number, color:string, alpha?:number, lineWidth?:number, text?:string, angle?:number, block?:string}} options
+ * @param {{cx:number, cy:number, size:number, color:string, alpha?:number, lineWidth?:number, text?:string, angle?:number, block?:string, small?:boolean}} options
  */
 export function drawMotif(ctx, key, options) {
   if (!hasMotif(key)) return;

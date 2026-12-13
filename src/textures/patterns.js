@@ -4,6 +4,7 @@
 // or pressed twice (light and dark) for a blind impression.
 
 import { seededRandom } from "../util.js";
+import { fanLeaf } from "./engravings.js";
 import { paintContext } from "./gl.js";
 
 const TAU = Math.PI * 2;
@@ -87,6 +88,24 @@ function soundings(ctx, width, height, unit, random, { face, scale, drift }) {
 
 const DRAW = {
   soundings,
+  autumn(ctx, w, h, u, random) {
+    const pitch = u * 2.45;
+    for (let row = 0; row * pitch < h + pitch; row++) {
+      for (let x = row % 2 ? 0 : pitch * 0.5; x < w + pitch; x += pitch) {
+        ctx.save();
+        ctx.translate(x, row * pitch);
+        ctx.rotate(row * 2.4 + random() * 1.35);
+        const r = pitch * (0.22 + random() * 0.21);
+        fanLeaf(ctx, 0, 0, r, 0, true);
+        ctx.lineWidth = r * 0.035;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-r * 0.09, r * 0.35, r * 0.19, r * 0.62);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  },
   pinstripe(ctx, w, h, u) {
     for (let x = u * 0.18; x < w; x += u * 0.36) line(ctx, x, 0, x, h);
   },

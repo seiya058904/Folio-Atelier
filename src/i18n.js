@@ -488,6 +488,8 @@ const ZH = {
   "Swell": "浪高", "Tidal drift": "潮纹横移",
   "Comet moth": "长尾蛾", "Engraved highlights": "套印亮部", "Same finish": "同主纹",
   "Rotation": "旋转",
+  "Ginkgo": "银杏", "Ginkgo branch": "银杏枝", "Falling leaves": "落叶",
+  "Plum lacquer · gold fans · vermilion fruit": "绛紫漆面 · 金叶朱果",
   "Soundings": "潮汐录", "Afterglow": "落照", "Tidal engraving": "潮纹刻版",
   "Petrol silk · copper sun · wraparound engraving": "深青丝绸 · 赤铜落日 · 通景刻版",
   "Panorama": "通景", "Two foils": "双色箔",
