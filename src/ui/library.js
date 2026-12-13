@@ -129,6 +129,7 @@ export function createLibraryUi({ store, engine, audio }) {
   // opens; they are painted again once the cover faces have arrived.
   let pendingThumbs = [];
   let thumbsIdle = 0;
+  let thumbsRetry = 0;
   let thumbFonts = false;
 
   function paintThumb(canvas) {
@@ -157,6 +158,18 @@ export function createLibraryUi({ store, engine, audio }) {
 
   function paintThumbsIdle(deadline) {
     thumbsIdle = 0;
+    if (!pendingThumbs.length) return;
+    // Idle callbacks can also run while the shelf waits for a distant book.
+    // Leave that time to the binding the reader is actually approaching.
+    if (!dialog.open && engine.mode !== "hero") {
+      pendingThumbs = [];
+      thumbsQueued = false;
+      return;
+    }
+    if (!dialog.open && engine.shelfMoving) {
+      thumbsRetry = setTimeout(scheduleThumbs, 300);
+      return;
+    }
     // A cover is several milliseconds (more for the first of a pattern):
     // never more than two in one quiet moment.
     for (let painted = 0; pendingThumbs.length && painted < 2; painted += 1) {
@@ -309,7 +322,9 @@ export function createLibraryUi({ store, engine, audio }) {
     dialog.returnValue = "cancel";
     dialog.showModal();
     engine.prepareFirstBook();
+    clearTimeout(thumbsRetry);
     if (!thumbsQueued) refreshSamples();
+    else scheduleThumbs();
     loadThumbFonts();
     nameInput.focus();
   }

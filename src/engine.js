@@ -3530,7 +3530,20 @@ async function initialize(options) {
   }));
   // Let ANGLE link the visible materials in parallel before the first draw.
   // Shader diagnostics and the first shadow/post pass still happen normally.
-  await compileVisibleScene();
+  const linking = compileVisibleScene();
+  // The CPU would otherwise be idle while ANGLE links the first room.
+  // Prepare only coverings actually owned, one per idle turn, without
+  // building distant books or uploading their maps. Stop when linking ends.
+  if (books.length > SHELF_CACHE_SIZE) {
+    const kinds = [...new Set(books.map((book) => book.material.kind))];
+    const prepare = () => {
+      if (sceneReady || suspended || graphicsUnavailable) return;
+      getMaterialMaps(kinds.pop());
+      if (kinds.length) whenIdle(prepare);
+    };
+    whenIdle(prepare);
+  }
+  await linking;
   if (graphicsUnavailable) return false;
   sceneReady = true;
   renderFrame();
@@ -3606,6 +3619,9 @@ export const engine = {
   resize,
   showFallback,
   get mode() { return mode; },
+  get shelfMoving() {
+    return Boolean(shelfJump || shelfPan.active || shelfDrag.active || wheelIdle > 0 || position !== targetPosition);
+  },
   get quality() { return quality.name; },
   get selectedIndex() { return selectedIndex; },
   get activeBookId() { return activeBook?.data.id || null; },

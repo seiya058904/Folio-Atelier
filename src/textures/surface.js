@@ -18,12 +18,12 @@ function valueNoise(cells, seed) {
   for (let index = 0; index < lattice.length; index += 1) lattice[index] = random();
   const fade = (t) => t * t * (3 - 2 * t);
   return (u, v) => {
-    const x = (((u % 1) + 1) % 1) * cells;
-    const y = (((v % 1) + 1) % 1) * cells;
+    const x = (u - Math.floor(u)) * cells;
+    const y = (v - Math.floor(v)) * cells;
     const x0 = Math.floor(x);
     const y0 = Math.floor(y);
-    const x1 = (x0 + 1) % cells;
-    const y1 = (y0 + 1) % cells;
+    const x1 = x0 + 1 === cells ? 0 : x0 + 1;
+    const y1 = y0 + 1 === cells ? 0 : y0 + 1;
     const fx = fade(x - x0);
     const fy = fade(y - y0);
     const a = lattice[y0 * cells + x0];
@@ -38,25 +38,30 @@ function worley(cells, seed) {
   const random = seededRandom(seed);
   const points = new Float32Array(cells * cells * 2);
   for (let index = 0; index < points.length; index += 1) points[index] = random();
+  // Extend by exactly one cell on each side. Translate the seam copies
+  // once per grid, rather than wrapping nine neighbours for every pixel.
+  const stride = (cells + 2) * 2;
+  const grid = new Float64Array(stride * (cells + 2));
+  for (let y = -1; y <= cells; y++) {
+    for (let x = -1; x <= cells; x++) {
+      const src = ((y + cells) % cells * cells + (x + cells) % cells) * 2;
+      const dest = (y + 1) * stride + (x + 1) * 2;
+      grid[dest] = x + points[src];
+      grid[dest + 1] = y + points[src + 1];
+    }
+  }
   return (u, v) => {
-    const x = (((u % 1) + 1) % 1) * cells;
-    const y = (((v % 1) + 1) % 1) * cells;
-    const cx = Math.floor(x);
-    const cy = Math.floor(y);
+    const x = (u - Math.floor(u)) * cells;
+    const y = (v - Math.floor(v)) * cells;
+    const start = Math.floor(y) * stride + Math.floor(x) * 2;
     let nearest = 9;
     let second = 9;
-    for (let oy = -1; oy <= 1; oy += 1) {
-      for (let ox = -1; ox <= 1; ox += 1) {
-        const gx = cx + ox;
-        const gy = cy + oy;
-        const wx = ((gx % cells) + cells) % cells;
-        const wy = ((gy % cells) + cells) % cells;
-        const px = gx + points[(wy * cells + wx) * 2];
-        const py = gy + points[(wy * cells + wx) * 2 + 1];
+    for (let row = start; row <= start + 2 * stride; row += stride) {
+      for (let i = row; i < row + 6; i += 2) {
         // Only the closest two cells contribute. Rank squared distances
         // and recover linear distances once, outside the nine-cell loop.
-        const dx = px - x;
-        const dy = py - y;
+        const dx = grid[i] - x;
+        const dy = grid[i + 1] - y;
         const distance = dx * dx + dy * dy;
         if (distance < nearest) {
           second = nearest;
@@ -433,14 +438,16 @@ export function getMaterialMaps(kind) {
   const roughnessContext = roughnessCanvas.getContext("2d");
   const normalImage = normalContext.createImageData(SIZE, SIZE);
   const roughnessImage = roughnessContext.createImageData(SIZE, SIZE);
-  const sample = (x, y) => field[((y + SIZE) % SIZE) * SIZE + ((x + SIZE) % SIZE)];
-
   for (let y = 0; y < SIZE; y += 1) {
+    const prev = (y ? y - 1 : SIZE - 1) * SIZE;
+    const next = (y + 1 === SIZE ? 0 : y + 1) * SIZE;
     for (let x = 0; x < SIZE; x += 1) {
       const index = y * SIZE + x;
       const pixel = index * 4;
-      const dx = (sample(x + 1, y) - sample(x - 1, y)) * look.slope;
-      const dy = (sample(x, y + 1) - sample(x, y - 1)) * look.slope;
+      const left = x ? index - 1 : index + SIZE - 1;
+      const right = x + 1 === SIZE ? index - SIZE + 1 : index + 1;
+      const dx = (field[right] - field[left]) * look.slope;
+      const dy = (field[next + x] - field[prev + x]) * look.slope;
       const length = Math.sqrt(dx * dx + dy * dy + 1);
       normalImage.data[pixel] = Math.round(((-dx / length) * 0.5 + 0.5) * 255);
       // CanvasTexture flips Y on upload. Up in UV space is the previous
