@@ -820,6 +820,7 @@ let warmHandle = 0;
 function rigTextures(rig) {
   const found = new Set();
   rig.root.traverse((object) => {
+    if (!object.visible) return;
     const list = Array.isArray(object.material) ? object.material : [object.material];
     list.forEach((material) => {
       if (!material) return;
@@ -1019,6 +1020,7 @@ function buildRig(book) {
 
 function mountShelfRig(book, index) {
   const rig = buildRig(book);
+  rig.showBackArt(false);
   bookRigs[index] = rig;
   shelfStage.add(rig.root);
   snapRigToShelfSlot(rig, index);
@@ -2245,7 +2247,10 @@ function openDetail(origin = null) {
   activeBook.root.visible = true;
   activeBook.setOpacity(1);
   activeBook.leafBase = 0;
-  if (!activeBook.painted) paintRig(activeBook);
+  // Materialise the far side before the flight, including a direct open
+  // from the finder and tiers where the two resolutions are identical.
+  activeBook.showBackArt(true);
+  paintRig(activeBook);
   // The boards are sharpened to studio resolution once the book has arrived
   // (board by board, see finishOpening): painting them now would stall the
   // flight from the shelf.
@@ -2399,6 +2404,7 @@ function finishClosing() {
   activeBook.motion.scale.setScalar(1);
   activeBook.releaseSwaps();
   activeBook.setResolution(quality.shelf);
+  activeBook.showBackArt(false);
   casePreview = 0;
   casePreviewTarget = 0;
   closingCaseStart = 0;

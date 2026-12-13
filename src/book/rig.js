@@ -1270,6 +1270,13 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   backFoilPlane.position.set(d.width * 0.5, 0, -d.board * 0.5 - 0.00072);
   backFoilPlane.rotation.y = Math.PI;
   backPivot.add(backFoilPlane);
+  // The shelf camera only sees the outside of the front and the spine.
+  // Keep the solid back board, turn-ins and hardware in the scene. The
+  // two decorative planes don't cast shadows and face away until pickup.
+  function showBackArt(visible) {
+    backPlane.visible = visible;
+    backFoilPlane.visible = visible;
+  }
   const backEndpaper = createMesh(g.endpaper, endpaperMaterial, "back-endpaper", false, true);
   backEndpaper.position.set(d.width * 0.5, 0, d.board * 0.5 + 0.0005);
   backPivot.add(backEndpaper);
@@ -2429,7 +2436,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   function repaint({ force = false, draft = false, hidden = null, budget = Infinity, fade = 0 } = {}) {
     rig.painted = true;
-    const faces = ["front", "spine", "back"];
+    const faces = backPlane.visible ? ["front", "spine", "back"] : ["front", "spine"];
     if (budget < faces.length && hidden) faces.sort((a, b) => Number(Boolean(hidden[a])) - Number(Boolean(hidden[b])));
     const signatures = faces.map((face) => faceSignatures(rig.data, face));
     const busy = signatures.filter((signature, index) => {
@@ -2742,6 +2749,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     setSpreadProgress,
     assignLeafSlots,
     applyLook,
+    showBackArt,
     repaint,
     hiddenFaces,
     get paintedFaces() { return paintedFaces; },

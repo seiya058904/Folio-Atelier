@@ -100,6 +100,13 @@ with sync_playwright() as p:
     page.locator('#inspect').click()
     page.wait_for_function('__folio.engine.mode==="detail"')
     page.wait_for_timeout(1100)
+    result['backReady']=page.evaluate('''() => {
+      const rig = __folio.engine.debug.activeRig;
+      return ["back-cover-art","back-foil-art"].every(name => {
+        const mesh = rig.root.getObjectByName(name);
+        return mesh.visible && mesh.material.map.version > 1;
+      });
+    }''')
     page.screenshot(path=str(out/(tag+'-studio.png')),animations='disabled')
     result['pages']=page.evaluate('''async()=>{
       const {paginate,forgetMeasurements}=await import('./src/textures/pages.js');
@@ -163,6 +170,7 @@ with sync_playwright() as p:
         assert not errors, errors
         assert result['bookCount'] == 96 and result['resident'] <= 9
         assert result['sweep']['resident'] <= 16 and result['sweep']['title'] == "Archive volume 096"
+        assert not result['sweep']['perf']['paints'].get('back') and result['backReady']
         assert result['pages']['contentsRows'] == 32 and result['pages']['linksAgree']
         assert result['pages']['reflowMatchesCold']
         assert result['spread'].startswith("PAGES ") and not result['afterClose']['active']
