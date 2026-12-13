@@ -26,7 +26,7 @@ with sync_playwright() as playwright:
           const { PRESETS } = await import("./src/data/presets.js");
           const { createBook, coverFontRuns } = await import("./src/state/schema.js");
           const { drawCoverThumb } = await import("./src/ui/thumbs.js");
-          const { paintFront, paintBack } = await import("./src/textures/faces.js");
+          const { paintFront, paintBack, paintSpine } = await import("./src/textures/faces.js");
           const { ensureFonts } = await import("./src/data/fonts.js");
           const books = PRESETS.map(({ id, specimen }) => {
             const book = createBook({
@@ -58,7 +58,7 @@ with sync_playwright() as playwright:
             const x = i % 6 * 220 + 10, y = Math.floor(i / 6) * 350 + 10;
             ctx.drawImage(thumb.canvas, x, y);
             ctx.fillText(book.preset, x, y + 322);
-            for (const paint of [paintFront, paintBack]) {
+            for (const paint of [paintFront, paintBack, paintSpine]) {
               for (const finish of ["ink", "blind", "foil"]) {
                 book.pattern.finish = finish;
                 book.title = "Original";
@@ -68,6 +68,15 @@ with sync_playwright() as playwright:
                 const partial = dies();
                 paint(book, base, foil, null, null, relief);
                 if (partial !== dies()) throw Error([book.preset, paint.name, finish].join(" "));
+                const oldDye = book.material.color;
+                book.material.color = "#215777";
+                const untouched = { get context() { throw Error("Repainted clean foil"); } };
+                paint(book, base, untouched, null, { base: true, foil: false });
+                const printed = base.canvas.toDataURL();
+                paint(book, base, foil, null, null, relief);
+                if (printed !== base.canvas.toDataURL() || partial !== dies())
+                  throw Error(["dye", book.preset, paint.name, finish].join(" "));
+                book.material.color = oldDye;
               }
             }
           });
@@ -89,6 +98,54 @@ with sync_playwright() as playwright:
             page.wait_for_function("__folio.engine.debug.activeRig.data.pattern.drift === 0")
             page.click("#redo")
             page.wait_for_function("__folio.engine.debug.activeRig.data.pattern.drift === 1")
+
+            page.click('#studio .tiles--presets [data-value="ginkgo"]')
+            page.click("#tab-cover")
+            highlights = page.get_by_role("radiogroup", name="Engraved highlights", exact=True)
+            highlights.locator('[data-value="main"]').click()
+            rotation = page.get_by_role("slider", name="Rotation", exact=True)
+            rotation.press("ArrowRight")
+            motif = "__folio.engine.debug.activeRig.data.front.motif"
+            page.wait_for_function(f'{motif}.angle > 0 && {motif}.accent === "main"')
+            page.click("#undo")
+            page.wait_for_function(f"{motif}.angle === 0")
+            page.click("#redo")
+            page.wait_for_function(f"{motif}.angle > 0")
+            title = page.locator('.layer__summary:visible').filter(has=page.get_by_text("Title", exact=True))
+            if title.get_attribute("aria-expanded") != "true":
+                title.click()
+            paired = title.locator("..").get_by_role("switch", name="Pair long columns", exact=True)
+            assert paired.is_checked()
+            paired.press("Space")
+            page.wait_for_function('__folio.engine.debug.activeRig.data.front.texts.find(t => t.id === "title").paired === false')
+
+            page.click("#tab-details")
+            page.set_viewport_size({"width": 1024, "height": 768})
+            paper = page.get_by_role("radiogroup", name="Paper colour", exact=True)
+            paper.get_by_role("radio", checked=False).first.click()
+            page.wait_for_function("__folio.engine.debug.activeRig.frontPivot.rotation.y < -3.04")
+            page.wait_for_timeout(850)
+            assert page.evaluate("""() => {
+              const { activeRig: rig, camera } = __folio.engine.debug;
+              const panel = document.querySelector("#studio").getBoundingClientRect().left;
+              for (const name of ["cover-art", "back-cover-art"]) {
+                const board = rig.root.getObjectByName(name);
+                const v = camera.position.clone();
+                for (const x of [-1, 1]) for (const y of [-1, 1]) {
+                  v.set(x * rig.base.width/2, y * rig.base.height/2, 0).applyMatrix4(board.matrixWorld).project(camera);
+                  if (v.x < -1 || (v.x + 1) * innerWidth / 2 > panel || Math.abs(v.y) > 1) return false;
+                }
+              }
+              return true;
+            }""")
+            page.click("#next-page")
+            page.wait_for_function("__folio.engine.pageState.spread === 1")
+            paper.get_by_role("radio", checked=False).first.click()
+            page.wait_for_function("__folio.engine.pageState.spread === 0")
+            page.get_by_role("radiogroup", name="Leaf", exact=True).get_by_role("radio", checked=False).first.click()
+            page.wait_for_function("!__folio.engine.pageState.open")
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.click("#tab-design")
 
             # Return during a binding swing. A stranded animation used to
             # block sharpening and keep the shelf drawing forever.

@@ -1592,6 +1592,21 @@ export function createStudioUi({ store, engine, audio }) {
   function detailsTab() {
     const current = book();
     const details = () => book().details;
+    // Guide the first change across the hinge. While the surface is in view
+    // leave a hand-adjusted camera alone, including during a colour drag.
+    function showEndpaper() {
+      if (!engine.pageState.open) {
+        engine.setReadingOpen(true);
+        engine.focusView("pages");
+      } else if (engine.pageState.spread !== 0) {
+        engine.goToPage(0);
+      }
+    }
+    function showEdge() {
+      if (!engine.pageState.open) return;
+      engine.setReadingOpen(false);
+      engine.focusView("details");
+    }
     const edgeColour = h("div");
     const paintEdge = () => {
       const style = details().edge.style;
@@ -1602,7 +1617,10 @@ export function createStudioUi({ store, engine, audio }) {
         value: details().edge.color,
         swatches: EDGE_COLORS,
         metal: metalLeaf,
-        onInput: (value) => edit(() => { details().edge.color = value; }, ["details"], { key: "edge-color" })
+        onInput: (value) => {
+          showEdge();
+          edit(() => { details().edge.color = value; }, ["details"], { key: "edge-color" });
+        }
       }));
     };
     paintEdge();
@@ -1613,6 +1631,7 @@ export function createStudioUi({ store, engine, audio }) {
         select({
           label: "Finish", value: current.details.edge.style, options: EDGE_STYLES,
           onChange: (value) => {
+            showEdge();
             edit(() => {
               const prev = details().edge.style;
               details().edge.style = value;
@@ -1664,13 +1683,15 @@ export function createStudioUi({ store, engine, audio }) {
           preview: (option) => listThumb(patternThumb(option.id)),
           onChange: (value) => {
             edit(() => { details().endpaper.pattern = value; }, ["details"]);
-            engine.setReadingOpen(true);
-            engine.focusView("pages");
+            showEndpaper();
           }
         }),
         colorField({
           label: "Paper colour", value: current.details.endpaper.color, swatches: ENDPAPER_COLORS,
-          onInput: (value) => edit(() => { details().endpaper.color = value; }, ["details"], { key: "endpaper-color" })
+          onInput: (value) => {
+            edit(() => { details().endpaper.color = value; }, ["details"], { key: "endpaper-color" });
+            showEndpaper();
+          }
         })
       ),
       group("Ribbon & headbands", null,
