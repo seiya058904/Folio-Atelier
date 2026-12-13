@@ -122,14 +122,14 @@ export function paintContext(canvas) {
  * whoever samples it must take `texture` again after a resize. `trim()` lets
  * the spare go (a book back on the shelf does not need its studio size).
  */
-export function createPaintTexture(width, height, { opaque = false, ...options } = {}) {
+export function createPaintTexture(width, height, { opaque = false, premultiply = opaque, ...options } = {}) {
   const make = (w, h) => {
     const canvas = makeCanvas(w, h);
     const texture = configureCanvasTexture(new THREE.CanvasTexture(canvas), options);
     texture.flipY = false;
     texture.repeat.set(1, -1);
     texture.offset.set(0, 1);
-    texture.premultiplyAlpha = opaque;
+    texture.premultiplyAlpha = premultiply;
     return { canvas, texture, context: paintContext(canvas) };
   };
   const release = (variant) => {

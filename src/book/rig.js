@@ -1000,9 +1000,14 @@ uniform float reliefScale;
 vec3 reliefNormal( vec3 surfPos, vec3 surfNorm, vec2 uv, float faceDir ) {
   vec2 du = dFdx( uv );
   vec2 dv = dFdy( uv );
-  float h = texture2D( reliefMap, uv ).x;
-  float bx = reliefScale * ( texture2D( reliefMap, uv + du ).x - h );
-  float by = reliefScale * ( texture2D( reliefMap, uv + dv ).x - h );
+  // Fit the slope through an equilateral triangle centred on this
+  // fragment. A forward difference displaced the rim of fine lettering
+  // to one side of its foil. Still three filtered height reads.
+  float l = texture2D( reliefMap, uv - 0.5 * du - 0.288675 * dv ).x;
+  float r = texture2D( reliefMap, uv + 0.5 * du - 0.288675 * dv ).x;
+  float t = texture2D( reliefMap, uv + 0.577350 * dv ).x;
+  float bx = reliefScale * ( r - l );
+  float by = reliefScale * 1.154701 * ( t - 0.5 * ( l + r ) );
   vec3 sx = normalize( dFdx( surfPos ) );
   vec3 sy = normalize( dFdy( surfPos ) );
   vec3 r1 = cross( sy, surfNorm );
@@ -1077,7 +1082,9 @@ function compileLeaf(shader) {
   vec4 sampledDiffuseColor = texture2D( map, vMapUv );
   if ( swap < 1.0 ) sampledDiffuseColor = mix( texture2D( swapMap, vMapUv ), sampledDiffuseColor, swap );
   leafTint = mix( leafMain, leafSecond, clamp( 1.0 - sampledDiffuseColor.g / max( sampledDiffuseColor.r, 0.001 ), 0.0, 1.0 ) );
-  diffuseColor *= vec4( leafTint * sampledDiffuseColor.r, sampledDiffuseColor.a );
+  // Coverage belongs to alpha alone. Multiplying it into the tint too
+  // blackens hairlines as the mip chain resolves a foil into the cloth.
+  diffuseColor *= vec4( leafTint, sampledDiffuseColor.a );
 #endif`)
     .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= leafTint;");
 }
@@ -1112,7 +1119,7 @@ function withLeaf(material) {
   return material;
 }
 
-const RELIEF_STRENGTH = 12;
+const RELIEF_STRENGTH = 5;
 
 export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, lazy = false } = {}) {
   const d = DIM;
@@ -1133,13 +1140,17 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   /* ----- paint targets ----- */
   let scale = resolution;
   const sized = (face, s = scale) => [FACE_SIZE[face].width * s, FACE_SIZE[face].height * s];
+  // Linear, coverage-weighted masks. Red = total area, green = primary
+  // area, including at antialiased edges and in lower mips. The red
+  // channel doubles as a continuous height field for the metal.
+  const die = (face) => createPaintTexture(...sized(face), { color: false, premultiply: true });
   const targets = {
     front: createPaintTexture(...sized("front"), { opaque: true }),
-    frontFoil: createPaintTexture(...sized("front")),
+    frontFoil: die("front"),
     spine: createPaintTexture(...sized("spine"), { opaque: true }),
-    spineFoil: createPaintTexture(...sized("spine")),
+    spineFoil: die("spine"),
     back: createPaintTexture(...sized("back"), { opaque: true }),
-    backFoil: createPaintTexture(...sized("back")),
+    backFoil: die("back"),
     endpaper: createPaintTexture(384, 576, { opaque: true })
   };
   const stampDepth = () => clamp(rig.data.stamp?.depth ?? 0.5, 0, 1);
@@ -1225,7 +1236,6 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     bumpMap: getHeadbandBumpTexture(), bumpScale: 0.0055,
     roughness: 0.52, metalness: 0.12, sheen: 0.32, sheenRoughness: 0.62
   });
-  const signatureMaterial = physical({ color: 0xb5aa97, roughness: 0.98, metalness: 0 });
   const ribbonMaterial = physical({
     bumpMap: getWeaveTexture(), bumpScale: 0.0022,
     roughness: 0.44, metalness: 0.06, sheen: 0.62, sheenRoughness: 0.36,
@@ -1934,20 +1944,6 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   secondRibbon.position.set(ribbon.position.x + 0.056, ribbonAnchorY - 0.014, ribbon.position.z + 0.0024);
   body.add(secondRibbon);
 
-  // Gatherings showing on a plain fore-edge only.
-  const signatureMarks = [];
-  for (let index = 0; index < 6; index += 1) {
-    const signature = createMesh(shared.box, signatureMaterial, `page-signature-${index + 1}`, false, true);
-    signatureMarks.push(signature);
-    signature.scale.set(0.0035, 0.00135, d.pageDepth * 0.94);
-    signature.position.set(
-      0.018 + d.pageWidth * 0.5 + 0.0008,
-      -d.pageHeight * 0.5 + ((index + 1) / 7) * d.pageHeight,
-      0
-    );
-    block.add(signature);
-  }
-
   // Edge planes span the full block faces cleanly so fore/head/tail corners meet with zero white gap.
   const foreEdge = createMesh(shared.plane, foreEdgeMaterial, "fore-edge", false, true);
   foreEdge.scale.set(d.pageDepth * 0.992, d.pageHeight - 0.004, 1);
@@ -1987,7 +1983,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   const opaqueMaterials = [
     cloth, spineBandMaterial, coverArt, spineArt, backArt, cornerMetalMaterial,
     endpaperMaterial, foreEdgeMaterial, headTailEdgeMaterial, grooveMaterial,
-    pageMaterial, ...sheetMaterials, headbandMaterial, signatureMaterial, liningMaterial,
+    pageMaterial, ...sheetMaterials, headbandMaterial, liningMaterial,
     ribbonMaterial, secondRibbonMaterial, penLoopMaterial, penTabMaterial,
     pocketMaterial, pocketShadowMaterial, pocketCardMaterial, sealMaterial
   ];
@@ -2175,7 +2171,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       material.userData.leaf.second.value.copy(secondColor);
       material.metalness = spec.foil.metalness;
       material.roughness = foilRough;
-      material.bumpScale = (metallic ? 0.017 : 0.008) * stampDepth() * 2 * stampSign();
+      material.bumpScale = spec.stamp?.relief === "flat" ? 0 : (metallic ? 0.017 : 0.008) * stampDepth() * 2 * stampSign();
       material.clearcoat = foilClearcoat;
       material.envMapIntensity = foilEnv;
       if ((material.anisotropy > 0) !== (anisotropy > 0)) material.needsUpdate = true;
@@ -2233,7 +2229,6 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     const edge = spec.details.edge;
     const baked = BAKED_EDGES.has(edge.style);
     const plainEdge = !edge.style || edge.style === "plain";
-    signatureMarks.forEach((mark) => { mark.visible = plainEdge; });
     const edgeMaps = getPageEdgeTextures(baked ? edge.style : "plain", edge.color);
     foreEdgeMaterial.map = edgeMaps.fore;
     foreEdgeMaterial.bumpMap = edgeMaps.fore;

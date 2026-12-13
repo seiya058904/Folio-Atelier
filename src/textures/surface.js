@@ -788,40 +788,38 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
         }
       }
     }
-    // Layered paper leaves: dense fine sheet edges + occasional deeper gathering clefts.
+    // The same folded sections turn the corner. Draw along the page,
+    // stepping through the depth (U on the fore-edge, V on head/tail).
     const metallicEdge = variant === "gilt_crimson" || variant === "gauffered";
-    const lineScale = metallicEdge ? 0.45 : 1;
-    const step = suffix === "fore" ? 1.7 : 1.25;
-    for (let y = 0; y < height; y += step) {
-      const shade = Math.round(98 + random() * 82);
-      const signature = random() > 0.968;
-      const bright = !signature && random() > 0.78;
+    const fore = suffix === "fore";
+    const depth = fore ? width : height;
+    const length = fore ? height : width;
+    const leaf = seededRandom(731);
+    const lineScale = metallicEdge ? 0.54 : 1;
+    ctx.save();
+    if (fore) ctx.transform(0, 1, 1, 0, 0, 0);
+    for (let i = 1; i < 192; i++) {
+      const y = (i + (leaf() - 0.5) * 0.38) * depth / 192;
+      const shade = Math.round(90 + leaf() * 75);
+      const signature = i % 16 === 0;
+      const bright = !signature && leaf() > 0.71;
+      const ink = leaf();
       ctx.strokeStyle = bright
-        ? `rgba(255,252,244,${(0.08 + random() * 0.1) * lineScale})`
+        ? `rgba(255,252,244,${(0.14 + ink * 0.18) * lineScale})`
         : variant === "gilt_crimson" && signature
-          ? `rgba(142,20,18,${0.46 + random() * 0.2})`
-          : `rgba(${shade},${shade - 4},${shade - 10},${(signature ? 0.4 : 0.14 + random() * 0.15) * lineScale})`;
-      ctx.lineWidth = signature ? 1.15 : 0.38 + random() * 0.46;
+          ? `rgba(132,20,18,${0.42 + ink * 0.2})`
+          : `rgba(${shade},${shade - 4},${shade - 10},${(signature ? 0.39 : 0.09 + ink * 0.25) * lineScale})`;
+      ctx.lineWidth = depth / 256 * (signature ? 1.12 : 0.32 + leaf() * 0.48);
       ctx.beginPath();
-      ctx.moveTo(0, y + (random() - 0.5) * 0.45);
-      ctx.bezierCurveTo(
-        width * 0.3, y + (random() - 0.5) * 0.85,
-        width * 0.72, y + (random() - 0.5) * 0.85,
-        width, y + (random() - 0.5) * 0.45
-      );
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(length * 0.3, y + leaf() - 0.5, length * 0.72, y + leaf() - 0.5, length, y);
       ctx.stroke();
-    }
-    if (variant === "plain") {
-      // Faint cross-stack leaf depth shading along the thickness of the block.
-      const gatherCount = 8;
-      const span = suffix === "fore" ? width : height;
-      for (let g = 1; g < gatherCount; g += 1) {
-        const pos = (g / gatherCount) * span;
-        ctx.fillStyle = "rgba(72,58,42,0.09)";
-        if (suffix === "fore") ctx.fillRect(pos - 0.6, 0, 1.2, height);
-        else ctx.fillRect(0, pos - 0.6, width, 1.2);
+      if (signature) {
+        ctx.fillStyle = "rgba(255,248,216,0.18)";
+        ctx.fillRect(0, y + depth / 410, length, depth / 390);
       }
     }
+    ctx.restore();
     if (variant === "sprinkled") {
       // Fine Venetian brush-misted speckles: dense micro-spatter with natural sepia undertone.
       const deepDrop = mixHex(color, "#241610", 0.36);
@@ -906,8 +904,7 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
       ctx.restore();
     }
     if (variant === "gilt_crimson") {
-      // Classic Oxford red-under-gold: deep carmine glow peeking along board margins
-      // and delicate horizontal leaf crevices beneath the burnished gold surface.
+      // Carmine boles show through the burnished gold at the board margins.
       const marginWash = suffix === "fore"
         ? ctx.createLinearGradient(0, 0, width, 0)
         : ctx.createLinearGradient(0, 0, 0, height);
@@ -918,17 +915,6 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
       marginWash.addColorStop(1, "rgba(136,18,16,0.54)");
       ctx.fillStyle = marginWash;
       ctx.fillRect(0, 0, width, height);
-      // Fine crimson blush inside flexed sheet gatherings
-      const streaks = suffix === "fore" ? 28 : 16;
-      for (let i = 0; i < streaks; i += 1) {
-        const t = random();
-        ctx.fillStyle = `rgba(148,22,18,${0.14 + random() * 0.22})`;
-        if (suffix === "fore") {
-          ctx.fillRect(0, t * height, width, 1 + random() * 2.2);
-        } else {
-          ctx.fillRect(t * width, 0, 1 + random() * 2.2, height);
-        }
-      }
     }
     if (variant === "botanical") {
       // Victorian watercolour fore-edge botanical: twin fine curved stems, tapered
@@ -1017,11 +1003,13 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
       }
       ctx.restore();
     }
-    const shade = ctx.createLinearGradient(0, 0, width, 0);
-    shade.addColorStop(0, "rgba(58,48,35,0.18)");
-    shade.addColorStop(0.035, "rgba(255,255,255,0.04)");
-    shade.addColorStop(0.86, "rgba(255,255,255,0)");
-    shade.addColorStop(1, "rgba(58,48,35,0.12)");
+    const shade = ctx.createLinearGradient(0, 0, fore ? depth : 0, fore ? 0 : depth);
+    shade.addColorStop(0, "rgba(48,33,20,0.32)");
+    shade.addColorStop(0.045, "rgba(48,33,20,0.085)");
+    shade.addColorStop(0.15, "rgba(48,33,20,0)");
+    shade.addColorStop(0.85, "rgba(48,33,20,0)");
+    shade.addColorStop(0.955, "rgba(48,33,20,0.085)");
+    shade.addColorStop(1, "rgba(48,33,20,0.32)");
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, width, height);
     return configureCanvasTexture(new THREE.CanvasTexture(canvas));
