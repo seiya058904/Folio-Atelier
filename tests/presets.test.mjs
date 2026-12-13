@@ -39,6 +39,21 @@ test("saved tidal cuts stay editable and old patterns start centred", () => {
   assert.equal(normalizeBook(book).pattern.drift, 0);
 });
 
+test("two-block ornaments survive saving without replacing an older collector's die", () => {
+  const book = createBook({ presetId: "herbarium" });
+  assert.equal(book.front.motif.key, "comet");
+  book.front.motif.angle = 37;
+  book.front.motif.accent = "second";
+  const reopened = normalizeBook(book);
+  assert.deepEqual(reopened.front.motif, book.front.motif);
+  book.front.motif.key = "moth";
+  delete book.front.motif.angle;
+  delete book.front.motif.accent;
+  const old = normalizeBook(book);
+  assert.deepEqual(old.front.motif, { ...book.front.motif, angle: 0, accent: "same" });
+  assert.deepEqual(normalizeBook(old).front.motif, old.front.motif);
+});
+
 for (const preset of PRESETS) {
   test(`${preset.id}: a preset change and save reload keep the binding and manuscript`, () => {
     const book = createBook({ title: "My binding", author: "A reader" });

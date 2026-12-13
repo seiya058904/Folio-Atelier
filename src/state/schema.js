@@ -214,6 +214,8 @@ function buildFront(layoutId, preset, color) {
   const front = deepClone(layout.front);
   front.layout = LAYOUTS[layoutId] ? layoutId : "classic";
   front.motif.key = preset.motif || "none";
+  front.motif.accent = "same";
+  front.motif.angle = 0;
   front.image = null;
   const ink = contrastInk(color);
   // Layouts that print on a pasted label bring their own ink colours.
@@ -329,7 +331,7 @@ function buildBack(preset, color) {
     border: { style: "none", inset: 0.055, finish: "foil", color: ink, ...(spec.border || {}) },
     badge: { style: "none", code: "978-0-486-28473-6", price: "", ...(spec.badge || {}) },
     motif: {
-      key: preset.blank ? "none" : "rings", x: 0.71, y: 0.325, scale: 1,
+      key: preset.blank ? "none" : "rings", x: 0.71, y: 0.325, scale: 1, accent: "same", angle: 0,
       finish: "foil", color: ink, opacity: 0.9,
       ...(spec.motif || {})
     },
@@ -465,6 +467,8 @@ export function applyPreset(book, presetId) {
 export function applyLayout(book, layoutId) {
   const preset = { motif: book.front?.motif?.key || "none" };
   const next = buildFront(layoutId, preset, book.material.color);
+  next.motif.accent = book.front?.motif?.accent || "same";
+  next.motif.angle = book.front?.motif?.angle || 0;
   next.image = book.front?.image || null;
   if (book.front?.onlay) next.onlay = book.front.onlay;
   if (book.front?.seal) next.seal = book.front.seal;
@@ -625,7 +629,11 @@ export function normalizeBook(value) {
       } : {
         badge: { ...base.back.badge, style: "none", ...(stored.badge || {}) }
       }),
-      motif: { ...base[face].motif, ...(stored.motif || {}) },
+      motif: {
+        ...base[face].motif, ...(stored.motif || {}),
+        accent: ["main", "second"].includes(stored.motif?.accent) ? stored.motif.accent : "same",
+        angle: Math.min(180, Math.max(-180, Number(stored.motif?.angle) || 0))
+      },
       texts: Array.isArray(stored.texts) && stored.texts.length
         ? stored.texts.map((layer) => restoreText({ vertical: false, ...layer }, base[face].texts))
         : base[face].texts

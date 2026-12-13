@@ -50,6 +50,7 @@ import {
 } from "../photo.js";
 import { buildPdf, encodeGif } from "../share.js";
 import { patternMask } from "../textures/patterns.js";
+import { hasAccent } from "../textures/engravings.js";
 import { PAPER_STOCKS, paintMaterialBase } from "../textures/surface.js";
 import { deepClone, uid } from "../util.js";
 import {
@@ -551,6 +552,16 @@ export function createStudioUi({ store, engine, audio }) {
 
   function motifEditor(face, extraOptions = []) {
     const motif = () => book()[face].motif;
+    const accent = segmented({
+      label: "Engraved highlights", value: motif().accent,
+      options: [
+        { id: "same", label: "Same finish" },
+        { id: "main", label: "Foil" },
+        { id: "second", label: "Second foil" }
+      ],
+      onChange: (value) => edit(() => { motif().accent = value; }, [face])
+    });
+    accent.hidden = !hasAccent(motif().key);
     const options = [...MOTIFS.slice(0, 1), ...extraOptions, ...MOTIFS.slice(1)];
     return [
       tiles({
@@ -559,7 +570,10 @@ export function createStudioUi({ store, engine, audio }) {
         value: motif().key,
         options,
         render: (option) => motifThumb(option.id),
-        onChange: (value) => edit(() => { motif().key = value; }, [face])
+        onChange: (value) => {
+          edit(() => { motif().key = value; }, [face]);
+          accent.hidden = !hasAccent(value);
+        }
       }),
       row(
         slider({
@@ -575,7 +589,12 @@ export function createStudioUi({ store, engine, audio }) {
           onInput: (value) => edit(() => { motif().y = value; }, [face], { key: `${face}-motif-y` })
         })
       ),
-      ...finishControls(motif, [face], `${face}-motif`)
+      slider({
+        label: "Rotation", value: motif().angle, min: -180, max: 180, step: 1, detent: 0, format: (v) => `${v}°`,
+        onInput: (value) => edit(() => { motif().angle = value; }, [face], { key: `${face}-motif-angle` })
+      }),
+      ...finishControls(motif, [face], `${face}-motif`),
+      accent
     ];
   }
 

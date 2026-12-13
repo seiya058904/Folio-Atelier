@@ -11,6 +11,7 @@ import { getImage } from "../state/images.js";
 import { layerText } from "../state/schema.js";
 import { hashSeed, hexToRgb, luminance, mixHex, rgba, seededRandom } from "../util.js";
 import { drawMotif, hasMotif } from "./motifs.js";
+import { hasAccent } from "./engravings.js";
 import { hasPattern, patternMask, stampPattern } from "./patterns.js";
 import { paintMaterialBase, prefetchGrain } from "./surface.js";
 import { breakText, drawLine, fitDisplayText, isCjk, lineString, setTracking } from "./text.js";
@@ -868,20 +869,30 @@ function drawTextLayer(layers, book, layer, width, height, maxWidthOverride = nu
   });
 }
 
+function accentDie(motif) {
+  if (!hasAccent(motif.key) || !motif.accent || motif.accent === "same") return null;
+  return { finish: "foil", leaf: motif.accent };
+}
+
 function drawMotifLayer(layers, book, motif, width, height) {
   if (!motif || !hasMotif(motif.key)) return;
   const size = Math.min(width, height) * 0.22 * (motif.scale || 1);
-  withFinish(layers, motif, (ctx, color) => {
+  const accent = accentDie(motif);
+  const print = (die, block) => withFinish(layers, die, (ctx, color) => {
     drawMotif(ctx, motif.key, {
+      block,
+      angle: motif.angle,
       cx: motif.x * width,
       cy: motif.y * height,
       size,
       color,
-      alpha: motif.finish === "foil" ? 1 : motif.opacity ?? 0.9,
+      alpha: die.finish === "foil" ? 1 : motif.opacity ?? 0.9,
       lineWidth: Math.max(2.6, size * 0.016),
       text: book.title
     });
   });
+  print(motif, accent ? "key" : undefined);
+  if (accent) print(accent, "accent");
 }
 
 /* ---------- image ---------- */
@@ -1594,7 +1605,7 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
           ctx.strokeRect(28, top, width - 56, bottom - top);
           ctx.strokeRect(36, top + 8, width - 72, bottom - top - 16);
           const occupied = lettered.some((y) => y > stops[index] && y < stops[index + 1]);
-          if (occupied) continue;
+          if (occupied || (index === stops.length - 2 && spine.emblem !== "none")) continue;
           drawMotif(ctx, "fleur", {
             cx: width / 2, cy: (top + bottom) / 2, size: Math.min(34, (bottom - top) * 0.3),
             color, alpha: 1, lineWidth: 1.6, text: ""
@@ -1779,7 +1790,13 @@ export function faceSignatures(book, face) {
     // A pasted panel always prints its paper on the base, whatever its rule is.
     if (side.border.style === "panel" || side.border.style === "slip") parts.base.push(side.border);
     split(side.border.finish, side.border, parts);
-    if (hasMotif(side.motif?.key)) split(side.motif.finish, [side.motif, book.title, motifFontToken(side.motif.key, book.title)], parts);
+    if (hasMotif(side.motif?.key)) {
+      const m = side.motif;
+      const token = motifFontToken(m.key, book.title);
+      split(m.finish, [m, ["monogram", "seal"].includes(m.key) ? book.title : "", token], parts);
+      const die = accentDie(m);
+      if (die) split(die.finish, [die, m.key, m.x, m.y, m.scale, m.angle], parts);
+    }
     textParts(book, side.texts, parts);
     parts.foil.push(details.corners);
   }

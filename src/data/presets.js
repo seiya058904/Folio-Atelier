@@ -78,6 +78,7 @@ export const BORDERS = [
 export const MOTIFS = [
   { id: "none", label: "None" },
   { id: "afterglow", label: "Afterglow" },
+  { id: "comet", label: "Comet moth" },
   { id: "brackets", label: "Nested brackets" },
   { id: "paths", label: "Crossing paths" },
   { id: "caret", label: "Caret & staves" },
@@ -786,15 +787,15 @@ export const PRESETS = [
     material: { kind: "linen", color: "#ede5d2" },
     foil: { preset: "bronze", color: "#9b6930", metalness: 0.9, roughness: 0.28, second: "#274331", texture: "brushed" },
     layout: "crest",
-    motif: "moth",
+    motif: "comet",
     border: "roll",
     pattern: { key: "artnouveau", finish: "blind", scale: 1.18, opacity: 0.28 },
     frontOverrides: {
       border: { finish: "foil", inset: 0.052 },
-      motif: { finish: "ink", color: "#213c2c", opacity: 0.92, scale: 1.38, y: 0.5 },
+      motif: { finish: "ink", color: "#19382c", opacity: 0.98, scale: 1.58, y: 0.477, accent: "main" },
       seal: { show: true, color: "#355138", letter: "", motif: "branch", scale: 0.9, x: 0.78, y: 0.83 },
       texts: {
-        title: { font: "playfair", size: 62, upper: false, tracking: 0.02, finish: "ink", color: "#1d3225", y: 0.215 },
+        title: { font: "playfair", size: 62, upper: false, tracking: 0.02, finish: "ink", color: "#1d3225", y: 0.204, maxLines: 2 },
         series: { finish: "foil", y: 0.12 },
         subtitle: { finish: "ink", color: "#355138", y: 0.775 },
         author: { finish: "foil", y: 0.865 }
@@ -806,9 +807,10 @@ export const PRESETS = [
       motif: { key: "branch", x: 0.5, y: 0.36, scale: 1.0, finish: "ink", color: "#213c2c" },
       badge: { style: "exlibris", code: "HERBARIUM FOLIO" },
       texts: {
-        "back-title": { finish: "ink", color: "#1d3225" },
-        "back-author": { finish: "ink", color: "#355138" },
-        "back-imprint": { finish: "ink", color: "#355138" }
+        "back-blurb": { y: 0.648, x: 0.5, align: "center", size: 20, finish: "ink", color: "#355138" },
+        "back-title": { finish: "ink", color: "#1d3225", x: 0.5, y: 0.745, align: "center", maxLines: 2 },
+        "back-author": { finish: "ink", color: "#355138", x: 0.5, y: 0.826, align: "center" },
+        "back-imprint": { finish: "ink", color: "#355138", x: 0.5, y: 0.88, align: "center" }
       }
     },
     details: {

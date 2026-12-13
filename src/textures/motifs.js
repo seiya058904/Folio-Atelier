@@ -2,6 +2,8 @@
 // centred on (cx, cy) and scaled by `size` (roughly the motif's half-width).
 // The first seven are the motifs of the original seven bindings.
 
+import { engrave, hasAccent } from "./engravings.js";
+
 const TAU = Math.PI * 2;
 
 function line(ctx, x1, y1, x2, y2) {
@@ -1222,16 +1224,15 @@ const DRAW = {
   }
 };
 
-export const hasMotif = (key) => Boolean(DRAW[key]);
+export const hasMotif = (key) => Object.hasOwn(DRAW, key) || hasAccent(key);
 
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {string} key motif id
- * @param {{cx:number, cy:number, size:number, color:string, alpha?:number, lineWidth?:number, text?:string}} options
+ * @param {{cx:number, cy:number, size:number, color:string, alpha?:number, lineWidth?:number, text?:string, angle?:number, block?:string}} options
  */
 export function drawMotif(ctx, key, options) {
-  const draw = DRAW[key];
-  if (!draw) return;
+  if (!hasMotif(key)) return;
   const alpha = options.alpha ?? 0.9;
   ctx.save();
   ctx.strokeStyle = options.color;
@@ -1240,6 +1241,12 @@ export function drawMotif(ctx, key, options) {
   ctx.lineJoin = "miter";
   ctx.lineCap = "butt";
   ctx.globalAlpha = alpha;
-  draw(ctx, options.cx, options.cy, options.size, alpha, options);
+  if (options.angle) {
+    ctx.translate(options.cx, options.cy);
+    ctx.rotate(options.angle * Math.PI / 180);
+    ctx.translate(-options.cx, -options.cy);
+  }
+  if (hasAccent(key)) engrave(ctx, key, options);
+  else DRAW[key](ctx, options.cx, options.cy, options.size, alpha, options);
   ctx.restore();
 }
