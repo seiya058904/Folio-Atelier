@@ -667,6 +667,11 @@ export function createStudioUi({ store, engine, audio }) {
     };
     paintCustom();
 
+    const paired = !isSpine && toggle({
+      label: "Pair long columns", value: current.paired === true,
+      onChange: (value) => edit(() => { layer().paired = value; }, dirty)
+    });
+    if (paired) paired.hidden = !current.vertical;
     const placement = isSpine
       ? [
         segmented({
@@ -762,9 +767,13 @@ export function createStudioUi({ store, engine, audio }) {
           }) : null,
           isSpine ? null : toggle({
             label: "Vertical", value: Boolean(current.vertical),
-            onChange: (value) => edit(() => { layer().vertical = value; }, dirty)
+            onChange: (value) => {
+              edit(() => { layer().vertical = value; }, dirty);
+              paired.hidden = !value;
+            }
           })
         ),
+        paired || null,
         placement,
         ...finishControls(layer, dirty, `${face}-${layerId}`),
         removable ? h("button", {

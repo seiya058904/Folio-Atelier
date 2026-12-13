@@ -4,7 +4,17 @@ import {
   ENDPAPER_PATTERNS, FOILS, LAYOUTS, MATERIALS, PATTERNS, PRESETS, PRESET_THEMES
 } from "../src/data/presets.js";
 
-import { fitDisplayText, lineString, tokenize } from "../src/textures/text.js";
+import { fitDisplayText, lineString, pairColumns, tokenize } from "../src/textures/text.js";
+
+test("paired vertical titles break between words, never inside a name or before closing punctuation", () => {
+  const count = (s) => [...s].length;
+  assert.deepEqual(pairColumns("深秋拾叶", count, 6), ["深秋拾叶"]);
+  assert.deepEqual(pairColumns("看《潮汐》 Atlas", count, 6), ["看《潮汐》", "Atlas"]);
+  assert.deepEqual(pairColumns("Ginkgo", count, 3), ["Ginkgo"]);
+  const lines = pairColumns("远山如画《四季》", count, 6);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join(""), "远山如画《四季》");
+});
 
 test("mixed display type keeps paired punctuation and fits long names without dropping text", () => {
   assert.deepEqual(tokenize("看《潮汐》").map((t) => t.text), ["看", "《潮", "汐》"]);

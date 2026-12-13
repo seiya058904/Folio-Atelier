@@ -14,7 +14,7 @@ import { drawMotif, hasMotif } from "./motifs.js";
 import { hasAccent } from "./engravings.js";
 import { hasPattern, patternMask, stampPattern } from "./patterns.js";
 import { paintMaterialBase, prefetchGrain } from "./surface.js";
-import { breakText, drawLine, fitDisplayText, isCjk, lineString, setTracking } from "./text.js";
+import { breakText, drawLine, fitDisplayText, isCjk, lineString, pairColumns, setTracking } from "./text.js";
 
 export const FACE_SIZE = {
   front: { width: 768, height: 1152 },
@@ -769,40 +769,49 @@ function drawPanel(layers, border, width, height) {
  * Set a line down the sheet. CJK reads upright, one character per line;
  * anything else is turned a quarter and reads top to bottom.
  */
-function drawVerticalText(ctx, text, layer, cx, cy, room, maxSize) {
+function drawVerticalText(ctx, text, layer, cx, cy, room, maxSize, paired = false) {
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
-  if (isCjk(text)) {
+  if (isCjk(text) || paired) {
     // Keep ideographs upright and turn each Latin word as a single run.
     // Two digits share one square, as in a date or volume number.
-    const runs = text.match(/[A-Za-z0-9]+(?:[.’'-][A-Za-z0-9]+)*|[^\s]/gu) || [];
     const tracking = layer.tracking || 0;
-    const measure = (size) => {
+    let size = Math.min(layer.size, maxSize);
+    const prepare = () => {
       ctx.font = fontString(layer, size);
       ctx.letterSpacing = "0px";
-      return runs.map((run) => {
-        const turn = /^[A-Za-z0-9]/.test(run) ? !/^\d{1,2}$/.test(run) : /[《》「」『』（）【】…—]/.test(run);
-        const advance = turn ? ctx.measureText(run).width : size;
-        return { run, turn, pitch: advance + size * (0.12 + tracking) };
-      });
     };
+    prepare();
+    const measure = (value) => (value.match(/[\p{Script=Latin}\p{M}0-9]+(?:[.’'-][\p{Script=Latin}\p{M}0-9]+)*|\s+|./gu) || []).map((run) => {
+      if (/^\s/.test(run)) return { run: "", pitch: size * 0.31 };
+      const turn = /^[\p{Script=Latin}0-9]/u.test(run) ? !/^\d{1,2}$/.test(run) : /[《》「」『』（）【】…—：；]/.test(run);
+      const advance = turn ? ctx.measureText(run).width : size;
+      return { run, turn, pitch: advance + size * (0.12 + tracking) };
+    });
     const height = (items) => items.reduce((sum, item) => sum + item.pitch, 0);
-    let size = Math.min(layer.size, maxSize);
-    let items = measure(size);
-    if (height(items) > room) {
-      size *= room / height(items);
-      items = measure(size);
+    const lines = paired ? pairColumns(text, (s) => height(measure(s)), room * 1.85) : [text];
+    if (lines.length === 1 && !isCjk(text)) return drawVerticalText(ctx, text, layer, cx, cy, room, maxSize);
+    let columns = lines.map(measure);
+    const longest = Math.max(...columns.map(height));
+    const fitted = Math.min(size, size * room / longest, paired && columns.length > 1 ? maxSize * 0.3 : Infinity);
+    if (fitted < size) {
+      size = fitted;
+      prepare();
+      columns = lines.map(measure);
     }
-    let top = cy - height(items) / 2;
-    for (const { run, turn, pitch } of items) {
-      ctx.save();
-      ctx.translate(cx, top + pitch / 2);
-      if (turn) ctx.rotate(Math.PI / 2);
-      if (/^[，。、]$/.test(run)) ctx.translate(size * 0.45, -size * 0.55);
-      ctx.fillText(run, 0, 0, turn ? room : size);
-      ctx.restore();
-      top += pitch;
-    }
+    columns.forEach((items, index) => {
+      const x = cx + ((columns.length - 1) / 2 - index) * size * 1.28;
+      let top = cy - height(items) / 2;
+      for (const { run, turn, pitch } of items) {
+        ctx.save();
+        ctx.translate(x, top + pitch / 2);
+        if (turn) ctx.rotate(Math.PI / 2);
+        if (/^[，。、]$/.test(run)) ctx.translate(size * 0.45, -size * 0.55);
+        ctx.fillText(run, 0, 0, turn ? room : size);
+        ctx.restore();
+        top += pitch;
+      }
+    });
     return;
   }
   let size = Math.min(layer.size, maxSize);
@@ -829,7 +838,7 @@ function drawTextLayer(layers, book, layer, width, height, maxWidthOverride = nu
     withFinish(layers, layer, (ctx, color) => {
       ctx.save();
       ctx.fillStyle = color;
-      drawVerticalText(ctx, text, layer, layer.x * width, layer.y * height, (layer.width || 0.5) * height, width * 0.24);
+      drawVerticalText(ctx, text, layer, layer.x * width, layer.y * height, (layer.width || 0.5) * height, width * 0.24, layer.paired === true);
       ctx.restore();
     });
     return;
@@ -1711,10 +1720,22 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
     });
   }
 
+  const occupied = spine.texts.filter((layer) => layer.show && layerText(book, layer).trim());
   spine.texts.forEach((layer) => {
+    // Keep long inscriptions inside their compartment and leave half
+    // the space between two adjacent lines to each.
+    const limits = [0.56, 2 * (Math.min(layer.y, 1 - layer.y) - 0.05)];
+    for (const band of activeBands) limits.push(2 * Math.abs(layer.y - band) - 0.048);
+    for (const other of occupied) {
+      if (other === layer) continue;
+      if (activeBands.some((p) => (p - layer.y) * (p - other.y) < 0)) continue;
+      const share = layer.id === "spine-title" ? 0.66 : other.id === "spine-title" ? 0.34 : 0.5;
+      limits.push(2 * share * Math.abs(layer.y - other.y) - 0.025);
+    }
+    if (spine.emblem !== "none" && layer.y < 0.92) limits.push(2 * (0.88 - layer.y));
     const room = labelled && layer.id === "spine-title"
       ? labelHalf * 2 - 44
-      : height * Math.max(0.04, Math.min(0.56, 2 * (Math.min(layer.y, 1 - layer.y) - 0.05)));
+      : height * Math.max(0.04, Math.min(...limits));
     drawSpineText(layers, book, layer, width, height, room);
   });
   applyWear(layers, book, width, height, "spine");
@@ -1744,10 +1765,11 @@ function textParts(book, layers, parts) {
 }
 
 // Two ornaments are lettered: an initial, and a seal character.
-function motifFontToken(key, title) {
-  if (key === "monogram") return fontToken({ font: "cormorant", weight: 500, text: (title || "A").slice(0, 1) });
-  if (key === "seal") return fontToken({ font: "notoserifsc", weight: 700, text: [...(title || "A")][0] });
-  return "";
+function motifSignature(key, title) {
+  if (key !== "monogram" && key !== "seal") return key;
+  const text = [...(title || "").trim()][0]?.toUpperCase() || "A";
+  const font = key === "monogram" ? "cormorant" : "notoserifsc";
+  return [key, text, fontToken({ font, weight: key === "monogram" ? 500 : 700, text })];
 }
 
 export function faceSignatures(book, face) {
@@ -1762,12 +1784,15 @@ export function faceSignatures(book, face) {
     const spine = book.spine;
     const title = spine.texts.find((layer) => layer.id === "spine-title");
     const label = [spine.label, title?.y, title?.orient];
-    const motif = spine.emblem === "motif" || spine.emblem === "seal" ? [book.front.motif.key, book.title] : null;
+    const motif = motifSignature(spine.emblem === "motif" ? book.front.motif.key : spine.emblem, book.title);
+    const layout = [spine.style, spine.emblem, label, Boolean(details.stitch?.show),
+      spine.texts.filter((layer) => layer.show && layerText(book, layer).trim()).map((layer) => [layer.id, layer.y])];
     parts.base.push(label, spine.style);
     parts.foil.push(label, Boolean(details.stitch?.show));
     parts.relief.push(label, spine.style, BANDED.has(spine.style), spine.texts.map((layer) => [layer.show, layer.y]));
     if (!twoTone && pattern?.spine && hasPattern(pattern.key)) split(pattern.finish, pattern, parts);
-    split(spine.finish, [spine.style, spine.emblem, spine.color, spine.leaf, motif], parts);
+    split(spine.finish, [layout, spine.color, spine.leaf, motif], parts);
+    for (const finish of new Set(spine.texts.filter((l) => l.show).map((l) => l.finish))) split(finish, layout, parts);
     textParts(book, spine.texts, parts);
   } else {
     const side = book[face];
@@ -1786,15 +1811,18 @@ export function faceSignatures(book, face) {
       }
     } else if (face === "back" && side.badge && side.badge.style !== "none") {
       if (side.badge.style === "isbn") parts.base.push(side.badge);
-      else split(side.border?.finish || "foil", [side.badge, book.front?.motif?.key, book.title], parts);
+      else {
+        const blurb = side.texts.some((l) => l.id === "back-blurb" && l.show && layerText(book, l).trim());
+        const mark = side.badge.style === "exlibris" ? motifSignature(book.front?.motif?.key, book.title) : null;
+        split(side.border?.finish || "foil", [side.badge, mark, blurb, twoTone, book.structure?.band?.show], parts);
+      }
     }
     // A pasted panel always prints its paper on the base, whatever its rule is.
     if (side.border.style === "panel" || side.border.style === "slip") parts.base.push(side.border);
     split(side.border.finish, side.border, parts);
     if (hasMotif(side.motif?.key)) {
       const m = side.motif;
-      const token = motifFontToken(m.key, book.title);
-      split(m.finish, [m, ["monogram", "seal"].includes(m.key) ? book.title : "", token], parts);
+      split(m.finish, [m, motifSignature(m.key, book.title)], parts);
       const die = accentDie(m);
       if (die) split(die.finish, [die, m.key, m.x, m.y, m.scale, m.angle], parts);
     }
@@ -1815,7 +1843,7 @@ export function endpaperSignature(book) {
   return JSON.stringify([
     endpaper, endpaperCut(book), book.material.color, book.material.second, book.material.binding,
     book.foil?.color, book.foil?.second, book.seed,
-    endpaper.pattern === "grid" ? [book.front.motif.key, book.title] : null
+    endpaper.pattern === "grid" ? motifSignature(book.front.motif.key, book.title) : null
   ]);
 }
 

@@ -8,6 +8,25 @@ const NO_LINE_START = /^[,.;:!?%)\]}»”’、。，．；：！？）】》」
 
 export const isCjk = (text) => CJK.test(text || "");
 
+// A single short inscription stays intact. For a long one, balance the
+// two columns in measured advances, keeping words and punctuation together.
+export function pairColumns(text, measure, limit) {
+  const units = tokenize(text);
+  if (units.length < 2) return [text];
+  const widths = units.map(({ text, space }) => measure(text) + (space ? measure(" ") : 0));
+  const total = widths.reduce((a, b) => a + b, 0);
+  if (total <= limit) return [text];
+  let left = 0, best = Infinity, split = 0;
+  for (let i = 1; i < units.length; i++) {
+    left += widths[i - 1];
+    if (NO_LINE_START.test(units[i].text) || OPEN.test(units[i - 1].text)) continue;
+    const cost = Math.max(left, total - left) + (units[i].space ? 0 : total * 0.05);
+    if (cost < best) { best = cost; split = i; }
+  }
+  const join = (items) => items.map((t) => (t.space ? " " : "") + t.text).join("").trim();
+  return split ? [join(units.slice(0, split)), join(units.slice(split))] : [text];
+}
+
 /** Split into breakable tokens. `space` marks a token preceded by whitespace. */
 export function tokenize(text) {
   const tokens = [];

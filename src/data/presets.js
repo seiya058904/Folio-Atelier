@@ -1494,8 +1494,8 @@ export const PRESETS = [
       motif: { x: 0.402, y: 0.564, scale: 1.96, accent: "second" },
       texts: {
         series: { x: 0.14, y: 0.084, width: 0.43, align: "left", size: 16 },
-        title: { font: "cormorant", x: 0.818, y: 0.333, width: 0.51, size: 86, tracking: 0.045 },
-        subtitle: { x: 0.692, y: 0.244, width: 0.32, size: 26, tracking: 0.04 },
+        title: { font: "cormorant", x: 0.823, y: 0.333, width: 0.51, size: 86, tracking: 0.045, paired: true },
+        subtitle: { x: 0.662, y: 0.244, width: 0.32, size: 26, tracking: 0.04 },
         author: { x: 0.87, y: 0.901, align: "right", width: 0.55, size: 20, maxLines: 2 }
       }
     },

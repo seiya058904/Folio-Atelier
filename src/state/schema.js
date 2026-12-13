@@ -298,6 +298,7 @@ function buildSpine(preset, color) {
 function buildBack(preset, color) {
   const ink = contrastInk(color);
   const spec = preset.back || {};
+  const framed = spec.border?.style && spec.border.style !== "none";
   const texts = [
     {
       id: "back-blurb", source: "custom", text: "", show: true,
@@ -307,17 +308,17 @@ function buildBack(preset, color) {
     {
       id: "back-title", source: "title", text: "", show: !preset.blank,
       font: "cormorant", size: 56, weight: 500, italic: false, tracking: 0, upper: false,
-      align: "left", x: 0.09, y: 0.83, width: 0.8, lineHeight: 1.05, finish: "foil", color: ink
+      align: "left", x: 0.09, y: 0.804, width: 0.8, maxLines: 2, lineHeight: 1.05, finish: "foil", color: ink
     },
     {
       id: "back-author", source: "author", text: "", show: !preset.blank,
       font: "inter", size: 15, weight: 500, italic: false, tracking: 0.2, upper: true,
-      align: "left", x: 0.092, y: 0.875, width: 0.8, lineHeight: 1.2, finish: "foil", color: ink
+      align: "left", x: 0.092, y: 0.867, width: 0.8, maxLines: 2, lineHeight: 1.2, finish: "foil", color: ink
     },
     {
       id: "back-imprint", source: "custom", text: "Folio Atelier", show: !preset.blank,
       font: "inter", size: 14, weight: 500, italic: false, tracking: 0.22, upper: true,
-      align: "right", x: 0.91, y: 0.938, width: 0.6, lineHeight: 1.2, finish: "foil", color: ink
+      align: "right", x: framed ? 0.87 : 0.91, y: framed ? 0.898 : 0.938, width: 0.6, lineHeight: 1.2, finish: "foil", color: ink
     }
   ];
   texts.forEach((layer) => { layer.vertical = false; });
@@ -551,11 +552,13 @@ export function coverFontRuns(book) {
       runs.push({ font: layer.font, weight: layer.weight, italic: layer.italic, text: layerText(book, layer) });
     });
   });
-  if (book.front?.motif?.key === "monogram") {
-    runs.push({ font: "cormorant", weight: 500, text: (book.title || "A").slice(0, 1) });
+  const marks = [book.front?.motif?.key, book.back?.motif?.key, book.spine?.emblem, book.front?.seal?.motif];
+  const initial = [...(book.title || "").trim()][0]?.toUpperCase() || "A";
+  if (marks.includes("monogram")) {
+    runs.push({ font: "cormorant", weight: 500, text: initial });
   }
-  if (book.front?.motif?.key === "seal") {
-    runs.push({ font: "notoserifsc", weight: 700, text: [...(book.title || "A")][0] });
+  if (marks.includes("seal")) {
+    runs.push({ font: "notoserifsc", weight: 700, text: initial });
   }
   return runs;
 }
