@@ -166,8 +166,8 @@ let viewWidth = window.innerWidth;
 let viewHeight = window.innerHeight;
 let detailViewOffsetX = 0;
 let currentViewOffsetX = 0;
-// On a narrow screen an open book is twice as wide as the shut one it was
-// framed for. As the cover opens the view widens and slides to keep the
+// An open book is twice as wide as the shut one it was framed for.
+// As the cover opens the view widens and slides to keep the
 // whole spread in sight (0: framed shut, 1: framed open).
 let readingFit = 0;
 // On phones the studio is a bottom sheet the reader can raise or lower: the
@@ -195,6 +195,7 @@ let readingAmount = 0;
 let readingDuration = 0.7;
 let quietTimer = 0;
 let detailSafeWidth = viewWidth * 0.6;
+let stageWidth = viewWidth;
 let themeInitialized = false;
 let themeMoving = false;
 let themeKey = "";
@@ -349,6 +350,7 @@ let sheetLayout = false;
 function configureResponsiveTargets() {
   const panelWidth = studioPanel.offsetWidth || viewWidth * 0.32;
   sheetLayout = panelWidth >= viewWidth - 1;
+  stageWidth = sheetLayout ? viewWidth : viewWidth - panelWidth;
   const narrow = viewWidth < 820;
   shelfCameraPosition.set(0, narrow ? 1.82 : 1.92, narrow ? 8.85 : 8.1);
   shelfCameraTarget.set(0, narrow ? 1.18 : 1.55, 0);
@@ -2577,6 +2579,7 @@ function frame(time) {
     if (Math.abs(activeBook.root.scale.x - targetInspectScale) > 0.001) {
       const nextScale = reducedMotion ? targetInspectScale : damp(activeBook.root.scale.x, targetInspectScale, 10, delta);
       activeBook.root.scale.setScalar(Math.abs(nextScale - targetInspectScale) < 0.001 ? targetInspectScale : nextScale);
+      if (readingFit) applyDetailViewOffset();
       motion = true;
     }
     updateRibbon(delta);
@@ -2792,8 +2795,14 @@ function capturePicture() {
   try {
     if (savedScale !== 1) applyRenderScale(1);
     if (recenter) {
+      // Removing the panel offset alone centres a shut desktop cover,
+      // but leaves a phone's lift and an open spread's half-board bias.
       camera.clearViewOffset();
       camera.updateProjectionMatrix();
+      const anchor = readingOpen ? activeBook.frontPivot : activeBook.root;
+      anchor.getWorldPosition(spinePoint).project(camera);
+      camera.setViewOffset(viewWidth, viewHeight, spinePoint.x * viewWidth / 2,
+        -spinePoint.y * viewHeight / 2, viewWidth, viewHeight);
     }
     shadowHold = Math.max(shadowHold, 1);
     renderFrame();
@@ -3211,6 +3220,8 @@ function stepQualityDown() {
 }
 
 function resize() {
+  const previousHome = inspectCameraPosition.distanceTo(inspectCameraTarget);
+  const pan = mode === "detail" ? controls.target.clone().sub(inspectCameraTarget) : null;
   viewWidth = window.innerWidth;
   viewHeight = window.innerHeight;
   configureResponsiveTargets();
@@ -3238,11 +3249,16 @@ function resize() {
     updateShadowFrustum(true);
     transitionCameraTarget.copy(inspectCameraTarget);
     currentViewOffsetX = detailViewOffsetX;
-    applyDetailViewOffset();
-    viewTween.active = false;
-    camera.position.copy(inspectCameraPosition);
-    controls.target.copy(inspectCameraTarget);
+    // Preserve the orbit and relative zoom on a resize, including a
+    // change from a bottom sheet to a side panel. A requested station
+    // still in flight is recalculated against the new home position.
+    const offset = camera.position.clone().sub(controls.target);
+    controls.target.copy(inspectCameraTarget).add(pan);
+    camera.position.copy(controls.target).addScaledVector(offset,
+      inspectCameraPosition.distanceTo(inspectCameraTarget) / Math.max(previousHome, 0.01));
     controls.update();
+    if (viewTween.active) focusView(currentViewName);
+    applyDetailViewOffset();
   }
   requestFrame();
 }
@@ -4250,13 +4266,15 @@ function applyClosingPose(progress) {
 /** How far to widen the view, and slide it, to frame the open spread. */
 function readingFrame() {
   if (!activeBook) return { zoom: 1, shift: 0 };
-  const distance = Math.max(0.5, camera.position.distanceTo(activeBook.root.position));
+  // Fit against the station, never the live orbit distance. Otherwise a
+  // wheel or pinch zoom would fight the fit as the board swings open.
+  const distance = inspectCameraPosition.distanceTo(inspectCameraTarget);
   const worldHeight = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
   const pixelsPerWorld = viewHeight / worldHeight;
-  const shut = activeBook.base.width * activeBook.root.scale.x;
-  const zoom = clamp((viewWidth * 0.94) / (shut * 2.08 * pixelsPerWorld), 0.5, 1);
-  // The spread is centred on the spine, half a board left of the shut book.
-  return { zoom, shift: -(shut * 0.5) * pixelsPerWorld * zoom };
+  const shut = activeBook.base.width * activeBook.trimScale * activeBook.root.scale.x;
+  const zoom = Math.min(1, stageWidth * 0.9 / (shut * 2.12 * pixelsPerWorld));
+  const centre = (viewWidth - stageWidth) / 2 - detailViewOffsetX;
+  return { zoom, shift: centre - shut * 0.5 * pixelsPerWorld * zoom };
 }
 
 const plainCamera = new THREE.PerspectiveCamera();
@@ -4272,7 +4290,7 @@ function readingModeFrame() {
   const distance = Math.max(0.5, camera.position.distanceTo(activeBook.root.position));
   const worldHeight = 2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
   const pixelsPerWorld = viewHeight / worldHeight;
-  const scale = activeBook.root.scale.x;
+  const scale = activeBook.root.scale.x * activeBook.trimScale;
   const spread = activeBook.base.width * scale * 2.08 * pixelsPerWorld;
   const tall = activeBook.base.height * scale * 1.1 * pixelsPerWorld;
   // Room to breathe round the spread: it should sit on the page, not fill it.
@@ -4486,9 +4504,14 @@ function updateSheetShare(delta) {
 }
 
 function updateReadingFit(delta) {
-  const want = sheetLayout && activeBook && mode === "detail" ? getDetailOpenAmount() : 0;
+  // Follow the physical hinge, including a drag, reversal or interrupted
+  // opening. Leave the little closed-cover hover crack alone.
+  const inspecting = activeBook && mode === "detail";
+  const want = inspecting
+    ? smoothstep(clamp((-activeBook.frontPivot.rotation.y - 0.18) / 2.88, 0, 1))
+    : 0;
   if (readingFit === want) return;
-  readingFit = reducedMotion ? want : damp(readingFit, want, 6.5, delta);
+  readingFit = inspecting || reducedMotion ? want : damp(readingFit, want, 6.5, delta);
   if (Math.abs(readingFit - want) < 0.002) readingFit = want;
   applyDetailViewOffset();
   motion = true;
