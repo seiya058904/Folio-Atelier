@@ -138,7 +138,7 @@ function drawOnlay(layers, book, onlay, width, height) {
       ctx.strokeStyle = onlay.borderColor;
       ctx.stroke();
       ctx.restore();
-    } else {
+    } else if (layers.foil) {
       const foil = layers.foil;
       foil.save();
       traceOnlay(foil, onlay, width, height, 6);
@@ -187,7 +187,7 @@ export const leafInk = (element) => (element?.leaf === "second" ? "#ff00ff" : "#
 function withFinish(layers, element, draw) {
   const { finish, color } = element;
   if (finish === "foil") {
-    draw(layers.foil, leafInk(element));
+    if (layers.foil) draw(layers.foil, leafInk(element));
   } else if (layers.base && finish === "blind") {
     const ctx = layers.base;
     ctx.save();
@@ -256,7 +256,7 @@ function tracePartRegion(ctx, binding, width, height, hinge) {
 function stampFinish(layers, mask, width, height, element, opacity) {
   const { finish, color } = element;
   if (finish === "foil") {
-    stampPattern(layers.foil, mask, width, height, leafInk(element), opacity);
+    if (layers.foil) stampPattern(layers.foil, mask, width, height, leafInk(element), opacity);
   } else if (layers.base && finish === "blind") {
     stampPattern(layers.base, mask, width, height, "rgb(255,255,255)", 0.08 * opacity, 1.2, 1.3);
     stampPattern(layers.base, mask, width, height, "rgb(0,0,0)", 0.27 * opacity);
@@ -277,11 +277,12 @@ function paintBoard(layers, target, book, face, width, height) {
   if (ctx) paintMaterialBase(ctx, width, height, material.color, material.kind, seed, { flip: hinge === "right", overlay: fastGrain });
 
   const pattern = book.pattern;
-  if (pattern && hasPattern(pattern.key) && (ctx || pattern.finish === "foil" || (layers.relief && pattern.finish === "blind"))) {
+  if (pattern && hasPattern(pattern.key) && ((pattern.finish === "foil" ? layers.foil : ctx)
+    || (layers.relief && pattern.finish !== "ink"))) {
     const mask = patternMask(pattern.key, target.canvas.width, target.canvas.height, { width, height }, {
       scale: pattern.scale || 1, seed: book.seed, face, drift: pattern.drift
     });
-    const clipFoil = pattern.finish === "foil" && twoTone;
+    const clipFoil = layers.foil && pattern.finish === "foil" && twoTone;
     if (clipFoil) {
       layers.foil.save();
       tracePartRegion(layers.foil, material.binding, width, height, hinge);
@@ -1106,6 +1107,10 @@ function applyWear(layers, book, width, height, face) {
       ctx.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length);
       ctx.stroke();
     }
+    if (!layers.foil) {
+      ctx?.restore();
+      return;
+    }
     // Foil flakes away, most where the book is handled.
     const foil = layers.foil;
     foil.save();
@@ -1186,7 +1191,7 @@ export function paintFront(book, baseTarget, foilTarget, onAsset, commit, relief
   const { width, height } = FACE_SIZE.front;
   const layers = {
     base: boardBase(book, "front", baseTarget, commit),
-    foil: begin(foilTarget, FACE_SIZE.front),
+    foil: commit?.foil === false ? null : begin(foilTarget, FACE_SIZE.front),
     relief: beginRelief(reliefTarget, FACE_SIZE.front),
     tone: stampTone(book)
   };
@@ -1234,7 +1239,7 @@ export function paintFront(book, baseTarget, foilTarget, onAsset, commit, relief
   drawMotifLayer(layers, book, front.motif, width, height);
   front.texts.forEach((layer) => drawTextLayer(layers, book, layer, width, height));
   // 2D thumbnails draw painted corners; the 3D book mounts sculpted metal hardware.
-  if (!options.corners3d) drawCorners(layers.foil, book.details.corners?.style, width, height, "left");
+  if (!options.corners3d && layers.foil) drawCorners(layers.foil, book.details.corners?.style, width, height, "left");
   pressGroove(layers, book, "left", width, height);
   applyWear(layers, book, width, height, "front");
   commitLayers(baseTarget, foilTarget, commit);
@@ -1369,7 +1374,7 @@ export function paintBack(book, baseTarget, foilTarget, onAsset, commit, reliefT
   const { width, height } = FACE_SIZE.back;
   const layers = {
     base: boardBase(book, "back", baseTarget, commit),
-    foil: begin(foilTarget, FACE_SIZE.back),
+    foil: commit?.foil === false ? null : begin(foilTarget, FACE_SIZE.back),
     relief: beginRelief(reliefTarget, FACE_SIZE.back),
     tone: stampTone(book)
   };
@@ -1390,7 +1395,7 @@ export function paintBack(book, baseTarget, foilTarget, onAsset, commit, reliefT
     drawTextLayer(layers, book, layer, width, height, maxW);
   });
   drawBackBadge(layers, book, width, height);
-  if (!options.corners3d) drawCorners(layers.foil, book.details.corners?.style, width, height, "right");
+  if (!options.corners3d && layers.foil) drawCorners(layers.foil, book.details.corners?.style, width, height, "right");
   pressGroove(layers, book, "right", width, height);
   applyWear(layers, book, width, height, "back");
   commitLayers(baseTarget, foilTarget, commit);
@@ -1468,7 +1473,7 @@ export function paintSpine(book, baseTarget, foilTarget, onAsset, commit, relief
   const { width, height } = FACE_SIZE.spine;
   const layers = {
     base: begin(baseTarget, FACE_SIZE.spine),
-    foil: begin(foilTarget, FACE_SIZE.spine),
+    foil: commit?.foil === false ? null : begin(foilTarget, FACE_SIZE.spine),
     relief: beginRelief(reliefTarget, FACE_SIZE.spine),
     tone: stampTone(book)
   };

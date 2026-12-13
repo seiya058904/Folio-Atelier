@@ -138,6 +138,7 @@ const SHELF_CACHE_SIZE = 2 * SHELF_KEEP_RADIUS + 1;
 const compiledPrograms = new Set();
 const programOwners = new Set();
 let rafId = 0;
+let sceneReady = false;
 let lastTime = performance.now();
 let mode = "hero";
 let transitionTime = 0;
@@ -834,7 +835,7 @@ function rigTextures(rig) {
 }
 
 function scheduleWarmup() {
-  if (warmHandle || !renderer || suspended) return;
+  if (warmHandle || !sceneReady || suspended) return;
   warmHandle = whenIdle(warmStep, 2400);
 }
 
@@ -3531,6 +3532,7 @@ async function initialize(options) {
   // Shader diagnostics and the first shadow/post pass still happen normally.
   await compileVisibleScene();
   if (graphicsUnavailable) return false;
+  sceneReady = true;
   renderFrame();
   // Keep the loading mark up until the covers in view have their real type
   // (briefly: a slow font must not hold the room back), then fade it away.
@@ -4962,7 +4964,9 @@ function updateDust() {
 function requestFrame() {
   lastActivity = performance.now();
   wakeRender = true;
-  if (!rafId && !suspended) {
+  // resize() and font notifications also request frames during boot.
+  // Drawing then would synchronously wait for the programs we're polling.
+  if (sceneReady && !rafId && !suspended) {
     // After a sleep the first frame must not see a long gap as a slow frame.
     lastTime = lastActivity;
     rafId = requestAnimationFrame(frame);

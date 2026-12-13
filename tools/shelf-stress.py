@@ -10,6 +10,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("tag")
 parser.add_argument("url", help="Site base URL, without a query string")
 parser.add_argument("--out", type=Path, required=True)
+parser.add_argument("--fixture", type=Path, help="Reuse the same 96 book records across revisions, creating the file on first use")
 parser.add_argument("--ignore-certificate-errors", action="store_true")
 parser.add_argument("--verify", action="store_true", help="Assert optimized shelf, contents and mobile behavior")
 args = parser.parse_args()
@@ -27,20 +28,31 @@ with sync_playwright() as p:
     page.goto(base+'?perf&quality=high&lang=en',wait_until='domcontentloaded',timeout=90000)
     page.bring_to_front()
     page.wait_for_function('window.__folio && document.querySelector("#loading").hidden',timeout=90000)
-    page.evaluate('''async () => {
+    fixture = args.fixture
+    saved = json.loads(fixture.read_text(encoding="utf8")) if fixture and fixture.exists() else None
+    if saved is not None and (not isinstance(saved, list) or len(saved) != 96):
+        parser.error("Expected a fixture with 96 books")
+    records=page.evaluate('''async saved => {
       const {createBook}=await import('./src/state/schema.js');
       const {saveBook}=await import('./src/state/storage.js');
       const {PRESETS}=await import('./src/data/presets.js');
-      await Promise.all(Array.from({length:96},(_,i)=>{
+      const records=saved ?? Array.from({length:96},(_,i)=>{
         const book=createBook({title:'Archive volume '+String(i+1).padStart(3,'0'),author:'Folio Archive',presetId:PRESETS[i%PRESETS.length].id});
         book.createdAt=i+1;
         if(i===95) book.pages=[{id:'toc',type:'contents'},...Array.from({length:32},(_,n)=>({
           id:'chapter-'+n,type:'chapter',title:'Letter '+(n+1),
           text: n===0 ? ('In the atelier the press leaves a deep impression upon the cloth. 纸张承载文字与记忆。\\n\\n').repeat(1300) : 'Bookbinding notes and details.'
         }))];
-        return saveBook(book);
-      }));
-    }''')
+        book.id='vol-'+i;
+        book.seed=701+i;
+        return book;
+      });
+      await Promise.all(records.map(saveBook));
+      return records;
+    }''', saved)
+    if fixture and saved is None:
+        with fixture.open("x", encoding="utf8") as stream:
+            json.dump(records, stream, ensure_ascii=False)
     page.add_init_script('''window.tasks=[]; new PerformanceObserver(l=>tasks.push(...l.getEntries().map(e=>e.duration))).observe({type:'longtask',buffered:true})''')
     page.reload(wait_until='domcontentloaded',timeout=90000)
     page.bring_to_front()
@@ -54,6 +66,11 @@ with sync_playwright() as p:
       return {bookCount:__folio.store.books.length,resident:r.filter(Boolean).length,scene:e.debug.scene.getObjectByName('continuous-shelf-stage').children.length,longTasks:tasks.map(Math.round)}
     }''')
     result['bootReady'] = ready
+    result['gpu']=page.evaluate('''() => {
+      const gl=__folio.engine.debug.renderer.getContext();
+      const info=gl.getExtension('WEBGL_debug_renderer_info');
+      return [navigator.userAgent,info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL),__folio.engine.quality];
+    }''')
     page.evaluate('''() => {
       __folioPerf.reset();
       window.sweepTimes = [];
@@ -74,7 +91,7 @@ with sync_playwright() as p:
       const gaps = sweepTimes.slice(1).map((time, index) => time - sweepTimes[index]).sort((a, b) => a - b);
       return {
         perf: __folioPerf.snapshot(),
-        raf: {count: gaps.length, p95: gaps[Math.floor(gaps.length * .95)], max: gaps.at(-1), over50: gaps.filter(ms => ms > 50).length},
+        raf: {count: gaps.length, p50: gaps[Math.floor(gaps.length * .5)], p95: gaps[Math.floor(gaps.length * .95)], max: gaps.at(-1), over50: gaps.filter(ms => ms > 50).length},
         long: tasks.slice(),
         resident: __folio.engine.debug.rigs.filter(Boolean).length,
         title: document.querySelector('#selection-title').textContent
