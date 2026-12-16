@@ -1,3 +1,9 @@
+<p align="center">
+  <a href="https://seiya058904.github.io/Folio-Atelier/">
+    <img src="docs/readme-cover.svg" width="100%" alt="Folio Atelier — A book in mid-turn pressed in gold on an oxblood binding." />
+  </a>
+</p>
+
 <!-- project:start -->
 # Folio Atelier
 
@@ -5,12 +11,6 @@ A personal 3D bookmaking studio. Choose a cloth, press a title in foil, set the 
 
 **[Open the studio](https://seiya058904.github.io/Folio-Atelier/)** · [Source](https://github.com/seiya058904/Folio-Atelier)
 <!-- project:end -->
-
-<p align="center">
-  <a href="https://seiya058904.github.io/Folio-Atelier/">
-    <img src="docs/readme-cover.svg" width="100%" alt="Folio Atelier — illustrated oxblood leather and antique-gold cover banner for the 3D bookmaking studio" />
-  </a>
-</p>
 
 <p align="center">
   <a href="https://seiya058904.github.io/Folio-Atelier/">
