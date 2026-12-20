@@ -2954,14 +2954,14 @@ function setPhotoBackdrop(next = "match") {
  * matching the live viewfinder framing. Supports custom studio sweep backdrops
  * as well as true alpha=0 transparent PNG cutouts. Restores live state cleanly.
  */
-function captureStudioPhoto({ aspect = 4 / 5, maxEdge = 1800, backdrop = "match", cropHeightRatio = 0.78 } = {}) {
+function captureStudioPhoto({ aspect = 4 / 5, maxEdge = 1800, backdrop = "match", cropHeightRatio = 0.78, cropOffsetY = 0 } = {}) {
   if (!renderer || !scene || !camera) return null;
   settleCapture();
   const safeAspect = clamp(Number(aspect) || 0.8, 0.4, 2.2);
   const edge = clamp(Math.round(Number(maxEdge) || 1800), 600, 2400);
   const outW = safeAspect >= 1 ? edge : Math.round(edge * safeAspect);
   const outH = safeAspect >= 1 ? Math.round(edge / safeAspect) : edge;
-  const ratio = clamp(Number(cropHeightRatio) || 0.78, 0.25, 1);
+  const ratio = clamp(Number(cropHeightRatio) || 0.78, 0.05, 1);
   const transparent = backdrop === "transparent";
   const sweep = STUDIO_BACKDROPS[backdrop] || null;
 
@@ -2997,9 +2997,12 @@ function captureStudioPhoto({ aspect = 4 / 5, maxEdge = 1800, backdrop = "match"
     camera.aspect = outW / outH;
     camera.zoom = savedZoom / ratio;
     camera.clearViewOffset();
-    if (savedView && savedView.enabled && (Math.abs(savedView.offsetX) > 0.5 || Math.abs(savedView.offsetY) > 0.5)) {
+    // The aperture sits between the top bar and the dock, above screen centre.
+    const dx = savedView?.enabled ? savedView.offsetX : 0;
+    const dy = (savedView?.enabled ? savedView.offsetY : 0) + cropOffsetY;
+    if (dx || dy) {
       const scaleY = outH / Math.max(1, viewHeight * ratio);
-      camera.setViewOffset(outW, outH, savedView.offsetX * scaleY, savedView.offsetY * scaleY, outW, outH);
+      camera.setViewOffset(outW, outH, dx * scaleY, dy * scaleY, outW, outH);
     }
     camera.updateProjectionMatrix();
 
@@ -3286,10 +3289,14 @@ function resize() {
     // still in flight is recalculated against the new home position.
     const offset = camera.position.clone().sub(controls.target);
     controls.target.copy(inspectCameraTarget).add(pan);
-    camera.position.copy(controls.target).addScaledVector(offset,
-      inspectCameraPosition.distanceTo(inspectCameraTarget) / Math.max(previousHome, 0.01));
+    const scale = inspectCameraPosition.distanceTo(inspectCameraTarget) / Math.max(previousHome, 0.01);
+    camera.position.copy(controls.target).addScaledVector(offset, scale);
     controls.update();
     if (viewTween.active) focusView(currentViewName);
+    else if (photoMode) {
+      // OrbitControls also clamps the live radius on a portrait resize.
+      viewTween.to.radius = clamp(viewTween.to.radius * scale, controls.minDistance, controls.maxDistance);
+    }
     applyDetailViewOffset();
   }
   requestFrame();
@@ -3637,6 +3644,7 @@ export const engine = {
   goToPage,
   focusView,
   setPhotoMode,
+  setPhotoFrame,
   setPhotoAngle,
   setPhotoBackdrop,
   setCasePreview,
@@ -4360,6 +4368,53 @@ function readingModeFrame() {
   return { zoom, x: spinePoint.x * zoom * viewWidth * 0.5, y: -spinePoint.y * zoom * viewHeight * 0.5 };
 }
 
+let aperture = null;
+function setPhotoFrame(width, height, centreY) {
+  if (!width || !height) return;
+  aperture = { width, height, centreY };
+  applyDetailViewOffset();
+  requestFrame();
+}
+
+// Project the boards and the hanging tips into the real aperture. Use a
+// reference distance so the Detail station and a manual zoom can move closer.
+const photoBounds = new THREE.Box3();
+function photoComposition() {
+  const { frontCover, backCover, ribbons, base } = activeBook;
+  const home = inspectCameraPosition.distanceTo(inspectCameraTarget);
+  const radius = viewTween.active ? viewTween.current.radius : viewTween.to.radius;
+  plainCamera.copy(camera);
+  plainCamera.zoom = 1;
+  plainCamera.clearViewOffset();
+  plainCamera.position.sub(controls.target).setLength(Math.max(home * 1.04, radius)).add(inspectCameraTarget);
+  plainCamera.updateMatrixWorld();
+  photoBounds.makeEmpty();
+  for (const board of [frontCover, backCover]) {
+    board.updateWorldMatrix(true, false);
+    for (const x of [-1, 1]) for (const y of [-1, 1]) {
+      spinePoint.set(x * base.width / 2, y * base.height / 2, 0);
+      photoBounds.expandByPoint(spinePoint.applyMatrix4(board.matrixWorld).project(plainCamera));
+    }
+  }
+  for (const ribbon of ribbons) {
+    if (!ribbon.visible) continue;
+    ribbon.updateWorldMatrix(true, false);
+    const pos = ribbon.geometry.attributes.position;
+    spinePoint.fromBufferAttribute(pos, pos.count - 1);
+    photoBounds.expandByPoint(spinePoint.applyMatrix4(ribbon.matrixWorld).project(plainCamera));
+  }
+  const { min, max } = photoBounds;
+  const zoom = 0.9 * Math.min(
+    aperture.width * 2 / ((max.x - min.x) * viewWidth),
+    aperture.height * 2 / ((max.y - min.y) * viewHeight)
+  );
+  return {
+    zoom,
+    x: (min.x + max.x) * viewWidth * zoom / 4,
+    y: viewHeight / 2 - aperture.centreY - (min.y + max.y) * viewHeight * zoom / 4
+  };
+}
+
 function applyDetailViewOffset() {
   let zoom = 1;
   let shift = 0;
@@ -4386,25 +4441,12 @@ function applyDetailViewOffset() {
     offset = lerp(offset, full.x, eased);
     lift = lerp(lift, full.y, eased);
   }
-  if (photoAmount > 0) {
+  if (photoAmount > 0 && aperture && activeBook) {
     const pe = smootherstep(photoAmount);
-    offset = lerp(offset, 0, pe);
-    if (sheetLayout && activeBook) {
-      // On narrow mobile screens, inspectCameraTarget sits below the book; project the book center
-      // directly into the exact vertical center of the mobile viewfinder aperture above the photo dock.
-      plainCamera.copy(camera);
-      plainCamera.zoom = 1;
-      plainCamera.clearViewOffset();
-      activeBook.root.getWorldPosition(spinePoint).project(plainCamera);
-      const photoZoom = readingOpen ? 0.78 : 0.96;
-      const desiredScreenY = (viewHeight - 104) * 0.5;
-      const currentScreenY = (1 - spinePoint.y * photoZoom) * 0.5 * viewHeight;
-      const mobileLift = currentScreenY - desiredScreenY;
-      zoom = lerp(zoom, photoZoom, pe);
-      lift = lerp(lift, mobileLift, pe);
-    } else {
-      lift = lerp(lift, 0, pe);
-    }
+    const frame = photoComposition();
+    offset = lerp(offset, frame.x, pe);
+    zoom = lerp(zoom, frame.zoom, pe);
+    lift = lerp(lift, frame.y, pe);
   }
   if (occlusionPass) occlusionPass.blendIntensity = AO_BLEND * (1 - 0.55 * smootherstep(readingAmount));
   camera.zoom = zoom;
@@ -4450,7 +4492,10 @@ function updateReadingAmount(delta) {
 
 function updatePhotoAmount(delta) {
   const want = photoMode && mode === "detail" ? 1 : 0;
-  if (photoAmount === want) return;
+  if (photoAmount === want) {
+    if (want && cameraMotion) applyDetailViewOffset();
+    return;
+  }
   photoAmount = reducedMotion
     ? want
     : clamp(photoAmount + Math.sign(want - photoAmount) * (delta / 0.42), 0, 1);

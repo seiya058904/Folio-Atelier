@@ -2574,6 +2574,15 @@ export function createStudioUi({ store, engine, audio }) {
     return (PHOTO_ASPECTS.find((a) => a.id === photoState.aspect) || PHOTO_ASPECTS[0]).ratio;
   }
 
+  function syncPhotoFrame() {
+    if (!engine.photoMode || photoViewfinder.hidden) return;
+    const frame = photoFrame.getBoundingClientRect();
+    engine.setPhotoFrame(frame.width, frame.height, frame.top + frame.height / 2);
+  }
+
+  // Follow the aperture through aspect-ratio transitions as well as resizes.
+  new ResizeObserver(syncPhotoFrame).observe(photoFrame);
+
   function layoutPhotoFrame() {
     if (!photoFrame || !photoStudio || photoStudio.hidden) return;
     const vw = window.innerWidth;
@@ -2584,7 +2593,7 @@ export function createStudioUi({ store, engine, audio }) {
     const safeTop = (topRect && topRect.height > 0 ? topRect.bottom : (narrow ? 66 : 74)) + (narrow ? 12 : 16);
     const safeBottom = (dockRect && dockRect.height > 0 ? dockRect.top : vh - (narrow ? 190 : 158)) - (narrow ? 12 : 18);
     const maxW = Math.max(160, vw - (narrow ? 28 : 96));
-    const maxH = Math.max(160, safeBottom - safeTop);
+    const maxH = Math.max(1, safeBottom - safeTop);
     const ratio = currentAspectRatio();
     let fw = maxW;
     let fh = fw / ratio;
@@ -2595,6 +2604,7 @@ export function createStudioUi({ store, engine, audio }) {
     photoFrame.style.width = `${Math.round(fw)}px`;
     photoFrame.style.height = `${Math.round(fh)}px`;
     photoFrame.style.top = `${Math.round(safeTop + maxH * 0.5)}px`;
+    syncPhotoFrame();
   }
 
   function renderPhotoDock() {
@@ -2825,6 +2835,7 @@ export function createStudioUi({ store, engine, audio }) {
     }
     const frameRect = photoFrame?.getBoundingClientRect();
     const cropHeightRatio = frameRect && frameRect.height > 40 ? frameRect.height / window.innerHeight : 0.72;
+    const cropOffsetY = frameRect ? frameRect.top + (frameRect.height - window.innerHeight) / 2 : 0;
     // Open the darkroom immediately in a smooth "Developing print…" state so
     // the shutter feels instantaneous and hides the WebGL supersampling cost.
     photoState.darkroomOpen = true;
@@ -2841,7 +2852,8 @@ export function createStudioUi({ store, engine, audio }) {
           aspect: currentAspectRatio(),
           maxEdge: 1440,
           backdrop: photoState.backdrop,
-          cropHeightRatio
+          cropHeightRatio,
+          cropOffsetY
         });
         if (token !== photoState.captureToken || !engine.photoMode || !photoState.darkroomOpen) {
           if (captured) { captured.width = 0; captured.height = 0; }

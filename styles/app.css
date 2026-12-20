@@ -4147,7 +4147,7 @@ canvas.is-fresh {
 
 .photo-dock__row {
   display: flex;
-  justify-content: center;
+  justify-content: safe center;
   width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -4491,6 +4491,15 @@ html[lang="zh-CN"] :is(.stage-bar__photo, .photo-pill, .photo-template-btn) {
     border-radius: 18px;
   }
 
+  .photo-top {
+    gap: 4px;
+  }
+
+  .photo-dock__row .photo-pill {
+    padding-inline: 5px;
+    letter-spacing: 0.04em;
+  }
+
   .photo-dock__bar {
     grid-template-columns: 1fr;
     justify-items: center;
@@ -4520,6 +4529,17 @@ html[lang="zh-CN"] :is(.stage-bar__photo, .photo-pill, .photo-template-btn) {
     border-top: 1px solid var(--hairline);
     border-left: 0;
     border-radius: 18px 18px 0 0;
+  }
+}
+
+@media (min-width: 540px) and (max-width: 819px) and (max-height: 500px) {
+  .photo-dock__bar {
+    grid-template-columns: auto 1fr auto;
+    gap: 6px;
+  }
+
+  .photo-pill--compact {
+    padding-inline: 4px;
   }
 }
 
