@@ -160,11 +160,78 @@ with sync_playwright() as playwright:
                     (trim === 'folio' ? body.scale.y > 1 : body.scale.y < 1) &&
                     Math.abs(body.position.y) < 0.001;
                 }""", arg=size)
-            page.get_by_role("slider", name="Thickness", exact=True).press("End")
+            thickness = page.get_by_role("slider", name="Thickness", exact=True)
+            thickness.press("End")
+            page.wait_for_function("__folio.engine.debug.activeRig.pageBlock.parent.scale.z === 1.6")
+            thickness.press("Home")
+            page.mouse.move(1, 1)
+            # Sample the rendered meshes, including the spring's return, not
+            # just the target angles. A shut-to-last jump used to send the
+            # printed sheets through the outside of the board for several frames.
+            page.evaluate("""async () => {
+              const { engine } = __folio;
+              const rig = engine.debug.activeRig;
+              const board = rig.frontCover;
+              board.geometry.computeBoundingBox();
+              const bounds = board.geometry.boundingBox;
+              const v = board.position.clone();
+              const local = board.matrixWorld.clone();
+              const check = async () => {
+                const start = performance.now();
+                do {
+                  await new Promise(requestAnimationFrame);
+                  for (const mesh of rig.pageSurfaces) {
+                    local.copy(board.matrixWorld).invert().multiply(mesh.matrixWorld);
+                    const pos = mesh.geometry.attributes.position;
+                    for (let i = 0; i < pos.count; i++) {
+                      v.fromBufferAttribute(pos, i).applyMatrix4(local);
+                      if (Math.abs(v.x) < bounds.max.x - 0.01 && Math.abs(v.y) < bounds.max.y - 0.01 &&
+                          v.z > bounds.min.z) throw Error(mesh.name + " crossed the board at " + v.z);
+                    }
+                  }
+                } while (performance.now() - start < 850);
+              };
+              await check();
+              engine.goToPage(engine.pagination.length - 1);
+              await check();
+              if (rig.leaves[0].rotation.y > -3) throw Error("Did not turn to the last spread");
+              engine.setReadingOpen(false);
+              await check();
+            }""")
+            thickness.press("End")
             page.click("#tab-spine")
             page.wait_for_timeout(1600)
             assert page.evaluate(fits_stage)
             page.click("#tab-design")
+
+            # The dock is taller on phones. Frame the spread in the visible
+            # aperture, including the hanging ribbons, in both orientations.
+            page.click("#open-photo-studio")
+            page.get_by_role("radio", name="Spread", exact=True).click()
+            for width, height in ((1440, 900), (320, 568), (568, 320)):
+                page.set_viewport_size({"width": width, "height": height})
+                page.wait_for_timeout(1500)
+                page.evaluate("""() => {
+                  const { activeRig: rig, camera } = __folio.engine.debug;
+                  const frame = document.getElementById("photo-frame").getBoundingClientRect();
+                  if (frame.bottom > document.getElementById("photo-dock").getBoundingClientRect().top)
+                    throw Error("Photo dock covers the frame");
+                  const v = camera.position.clone();
+                  for (const name of ["front-cover", "back-cover", "ribbon-bookmark", "ribbon-bookmark-2"]) {
+                    const mesh = rig.root.getObjectByName(name);
+                    if (!mesh.visible) continue;
+                    const pos = mesh.geometry.attributes.position;
+                    for (let i = 0; i < pos.count; i++) {
+                      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).project(camera);
+                      const x = (1 + v.x) * innerWidth / 2, y = (1 - v.y) * innerHeight / 2;
+                      if (x < frame.left || x > frame.right || y < frame.top || y > frame.bottom)
+                        throw Error(name + " cropped at " + innerWidth);
+                    }
+                  }
+                }""")
+            page.click("#photo-exit")
+            page.set_viewport_size({"width": 1440, "height": 900})
+            page.click("#toggle-book")
 
             # Return during a binding swing. A stranded animation used to
             # block sharpening and keep the shelf drawing forever.
