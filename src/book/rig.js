@@ -162,7 +162,10 @@ function createRoundedBoardGeometry(width, height, thick, fore, edge) {
  * Each book's ribbon holds its own lightweight vertex buffer so swaying bends
  * it organically along its length instead of rotating a rigid card.
  */
-function createDrapedRibbonGeometry(width, length, phase = 0) {
+const ribbonBendRadius = 0.009;
+const ribbonClearance = 0.003;
+
+function createDrapedRibbonGeometry(width, length, phase, bendStart) {
   const segX = 4;
   const segY = 22;
   const halfW = width * 0.5;
@@ -172,7 +175,13 @@ function createDrapedRibbonGeometry(width, length, phase = 0) {
   const indices = [];
 
   for (let iy = 0; iy <= segY; iy += 1) {
-    const t = iy / segY; // 0 = anchored top, 1 = hanging swallowtail tip
+    // Use four of the existing rows for the tight turn below the board.
+    // A long straight triangle here cuts diagonally through the binding.
+    const arc = ribbonBendRadius * Math.PI * 0.5;
+    const drop = iy <= 12 ? bendStart * iy / 12
+      : iy <= 16 ? bendStart + arc * (iy - 12) / 4
+        : bendStart + arc + (length - bendStart - arc) * (iy - 16) / (segY - 16);
+    const t = drop / length;
     // Keep the upper shaft flush inside the page block (zero front-board clipping)
     // and introduce natural satin drape only along the hanging lower tail.
     const tail = clamp((t - 0.58) / 0.42, 0, 1);
@@ -1428,11 +1437,9 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     shared.bandStrip = sweepBand([[-half, 0], [0, 0], [half, 0]], BAND_WIDTH, BAND_THICK, period);
   }
   const bandFront = createMesh(shared.bandStrip, bandMaterial, "band-front", true, false);
-  bandFront.position.set(bandX, 0, d.board * 0.5 + BAND_THICK * 0.5);
-  frontPivot.add(bandFront);
   const bandBack = createMesh(shared.bandStrip, bandMaterial, "band-back", true, false);
-  bandBack.position.set(bandX, 0, -d.board * 0.5 - BAND_THICK * 0.5);
-  backPivot.add(bandBack);
+  // Both strips and their curved joins slide off as one closed loop.
+  band.add(bandFront, bandBack);
   const bandWraps = [1, -1].map((side) => {
     const wrap = createMesh(new THREE.BufferGeometry(), bandMaterial, "band-wrap", true, false);
     wrap.position.x = -d.width * 0.5 + bandX;
@@ -1445,6 +1452,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     if (bandBulk === bulk) return;
     bandBulk = bulk;
     const outer = (d.depth * bulk) * 0.5 + d.board + BAND_THICK * 0.5;
+    bandFront.position.set(bandX - d.width * 0.5, 0, outer);
+    bandBack.position.set(bandFront.position.x, 0, -outer);
     const geometry = createBandJoin(BAND_WIDTH, BAND_THICK, d.height * 0.5, outer, BAND_REACH);
     bandWraps.forEach((wrap) => {
       wrap.geometry.dispose();
@@ -1452,7 +1461,6 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     });
   }
   body.add(band);
-  const bandParts = [bandFront, bandBack, band];
 
   // Pen loop
   const penLoopMaterial = physical({ roughness: 0.74, metalness: 0, sheen: 0.35, sheenRoughness: 0.6, side: THREE.DoubleSide, map: getWeaveTexture() });
@@ -1757,7 +1765,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     syncRibbonVisibility();
     if (!shown) return;
     const eased = amount * amount * (3 - 2 * amount);
-    slipcase.position.x = (1 - eased) * d.width * 0.9;
+    slipcase.position.x = (1 - eased) * (d.width + BAND_SLIDE_DISTANCE);
     caseFade = clamp(eased * 1.6, 0, 1);
     syncCaseOpacity();
   }
@@ -1765,7 +1773,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   /* ----- closure band / clasp slide ----- */
   const bandState = { slide: 0, tug: 0, tugVelocity: 0 };
   let bandFade = 1;
-  const BAND_SLIDE_SECONDS = 0.3;
+  const BAND_SLIDE_SECONDS = 0.21;
   const BAND_SLIDE_DISTANCE = d.width * 0.24;
 
   function syncBandOpacity() {
@@ -1782,7 +1790,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   }
 
   function updateBand(delta = 1, { open = false, tug = false } = {}) {
-    const bandWanted = Boolean(bandParts[0].userData.wanted);
+    const bandWanted = Boolean(band.userData.wanted);
     const claspWanted = Boolean(clasp.userData.wanted);
     const wanted = bandWanted || claspWanted;
     const target = open ? 1 : 0;
@@ -1801,18 +1809,15 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     }
     const eased = bandState.slide * bandState.slide * (3 - 2 * bandState.slide);
     const shift = eased * BAND_SLIDE_DISTANCE + bandState.tug * 0.012;
-    bandFront.position.x = bandX + shift;
-    bandBack.position.x = bandX + shift;
     band.position.x = shift;
-    // Mechanical brass clasp unlatch: hinges open outward slightly before gliding away.
-    const unlatch = clamp(eased / 0.45, 0, 1);
-    clasp.position.x = shift + unlatch * 0.016;
-    clasp.rotation.y = -(unlatch * unlatch) * 0.24 - bandState.tug * 0.035;
-    bandFront.position.z = d.board * 0.5 + BAND_THICK * 0.5 + bandState.tug * 0.003;
+    // Rotate only after the back plate has passed the fore-edge.
+    const unlatch = clamp((shift - 0.12) / 0.13, 0, 1);
+    clasp.position.x = shift;
+    clasp.rotation.y = -unlatch * unlatch * 0.24;
     bandFade = 1 - clamp((eased - 0.3) / 0.7, 0, 1);
     syncBandOpacity();
     const on = bandState.slide < 1;
-    bandParts.forEach((part) => { part.visible = bandWanted && on; });
+    band.visible = bandWanted && on;
     clasp.visible = claspWanted && on;
     return wanted && (bandState.slide !== target || tugMoving);
   }
@@ -1832,7 +1837,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       sheetMaterials.push(material);
       const mesh = createMesh(geometry, material, `leaf-${order}-${direction > 0 ? "front" : "back"}`, false, true);
       mesh.scale.set(visiblePageWidth, visiblePageHeight, 1);
-      mesh.position.set(visiblePageWidth * 0.5, 0, 0.00022 * direction);
+      mesh.position.set(visiblePageWidth * 0.5, 0, 0.00012 * direction);
       if (direction < 0) mesh.rotation.y = Math.PI;
       pivot.add(mesh);
       pageSurfaces.push(mesh);
@@ -1857,16 +1862,17 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     leaves.push(pivot);
   }
 
-  let spreadProgress = 0;
   let leftStackDepth = 0;
   function assignLeafSlots() {
     const count = leaves.length;
-    const leftLift = leftStackDepth + (leftStackDepth > 0 ? 0.005 : 0);
+    // Leave room inside the shut board for the endpaper or the raised pocket,
+    // even on the thinnest block. Each sheet has two faces 0.00024 apart.
+    const inset = pocket.visible ? 0.0052 : 0.0015;
+    const pitch = Math.min(0.0015, ((d.depth - d.pageDepth) * bulk * 0.5 - inset) / count);
     leaves.forEach((pivot, order) => {
-      const stackIndex = count - 1 - order;
       pivot.userData.order = order;
-      pivot.userData.restZ = (d.pageDepth * bulk) * 0.5 + 0.0015 + stackIndex * 0.0015;
-      pivot.userData.turnedZ = (d.depth * bulk) * 0.5 + d.board + 0.007 + leftLift + order * 0.0018;
+      pivot.userData.restZ = d.pageDepth * bulk * 0.5 + (count - order) * pitch;
+      pivot.userData.turnedZ = d.depth * bulk * 0.5 + d.board + 0.009 + leftStackDepth + order * 0.0015;
       pivot.position.x = -d.width * 0.5 + d.spineWidth * 0.65;
     });
   }
@@ -1874,24 +1880,20 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   leaves.forEach((pivot) => { pivot.position.z = pivot.userData.restZ; });
 
   /** Shift subtle left/right page stack thickness as the reader moves through the book. */
-  function setSpreadProgress(ratio, openAmount = 1) {
-    const r = clamp(ratio, 0, 1);
-    const a = clamp(openAmount, 0, 1);
-    spreadProgress = r;
-    const showLeft = a > 0.45 && r > 0.14;
-    leftStack.visible = showLeft;
-    if (showLeft) {
-      const thick = Math.max(0.04, (r - 0.1) * 0.24 * bulk) * a;
-      leftStackDepth = d.pageDepth * thick;
+  function setSpreadProgress(ratio) {
+    const thick = clamp(ratio, 0, 1) * 0.16 * bulk;
+    const depth = thick * d.pageDepth;
+    if (leftStackDepth === depth) return;
+    leftStackDepth = depth;
+    leftStack.visible = depth > 0.0005;
+    if (leftStack.visible) {
       leftStack.scale.set(0.94, 0.985, thick);
       // Rest flush on the inside front endpaper (local -z of frontPivot faces the reader when open).
       leftStack.position.set(
         d.spineWidth * 0.65 + d.pageWidth * 0.47,
         0,
-        -d.board * 0.5 - 0.0035 - leftStackDepth * 0.5
+        -d.board * 0.5 - 0.005 - leftStackDepth * 0.5
       );
-    } else {
-      leftStackDepth = 0;
     }
     assignLeafSlots();
   }
@@ -1932,17 +1934,18 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   // Naturally draped satin ribbons mounted on `body` so `bulk` never stretches their drape.
   const ribbonLength = d.pageHeight * 0.56;
-  const ribbonGeo1 = createDrapedRibbonGeometry(0.036, ribbonLength, 0.2);
-  const ribbonGeo2 = createDrapedRibbonGeometry(0.034, ribbonLength * 1.08, 1.9);
+  const ribbonAnchorY = -d.pageHeight * 0.14;
+  const bendStart = (anchor) => d.height * 0.5 + anchor + ribbonClearance;
+  const ribbonGeo1 = createDrapedRibbonGeometry(0.036, ribbonLength, 0.2, bendStart(ribbonAnchorY));
+  const ribbonGeo2 = createDrapedRibbonGeometry(0.034, ribbonLength * 1.08, 1.9, bendStart(ribbonAnchorY - 0.014));
   const ribbonBase1 = Float32Array.from(ribbonGeo1.attributes.position.array);
   const ribbonBase2 = Float32Array.from(ribbonGeo2.attributes.position.array);
 
-  const ribbonAnchorY = -d.pageHeight * 0.14;
   const ribbon = createMesh(ribbonGeo1, ribbonMaterial, "ribbon-bookmark", true, true);
   ribbon.position.set(
     -d.pageWidth * 0.5 + 0.095 + (book.seed % 3) * 0.018,
     ribbonAnchorY,
-    d.pageDepth * 0.5 + 0.003
+    d.pageDepth * 0.5 - 0.009
   );
   body.add(ribbon);
 
@@ -1974,7 +1977,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   body.add(hit);
 
   const contactShadowMaterial = new THREE.MeshBasicMaterial({
-    alphaMap: getContactShadowTexture(),
+    map: getContactShadowTexture(),
     transparent: true,
     opacity: 0.34,
     depthWrite: false,
@@ -1983,6 +1986,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   const contactShadow = createMesh(shared.plane, contactShadowMaterial, "contact-shadow", false, false);
   contactShadow.scale.set(d.width * 1.26, d.depth * 2.15, 1);
   contactShadow.rotation.x = -Math.PI * 0.5;
+  contactShadow.rotation.order = "ZXY";
   contactShadow.position.set(0, -d.height * 0.5 - 0.018, 0.025);
   root.add(contactShadow);
 
@@ -2068,8 +2072,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     spineArt.userData.grainScale.value.set(clamp(0.32 * bulk, 0.18, 0.56), 1);
     // Keep curved silk headbands flush with spine depth without distorting their tube cross-section.
     headbands.forEach((hb) => { hb.scale.set(1, 1, clamp(bulk * 0.96, 0.5, 1.56)); });
-    // Position silk bookmarks flush against the active page block bulk (decoupled from block.scale.z).
-    ribbon.position.z = (d.pageDepth * bulk) * 0.5 + 0.003;
+    // Bind both ribbons between sheets, below even the last blank leaf.
+    ribbon.position.z = (d.pageDepth * bulk) * 0.5 - 0.009;
     secondRibbon.position.z = ribbon.position.z + 0.0024;
 
     // Corner caps match exact square or rounded board geometry at the corner apex.
@@ -2078,11 +2082,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     backTopCorner.position.set(d.width, d.height * 0.5, 0);
     backBottomCorner.position.set(d.width, -d.height * 0.5, 0);
 
-    assignLeafSlots();
     contactShadow.scale.set(d.width * 1.26 * size, d.depth * 2.15 * bulk, 1);
     shapeBandWraps();
-    const showBand = Boolean(structure.band?.show);
-    bandParts.forEach((part) => { part.userData.wanted = showBand; });
+    const wasFastened = band.userData.wanted || clasp.userData.wanted;
+    band.userData.wanted = Boolean(structure.band?.show);
     bandMaterial.color.set(structure.band?.color || "#1d1813");
     penLoop.position.z = -halfBlock - d.board - 0.0013;
     penLoopMaterial.color.set(structure.penLoop?.color || "#1d1813");
@@ -2091,6 +2094,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     clasp.userData.wanted = Boolean(structure.clasp?.show);
     claspMaterial.color.set((CLASP_METALS.find((metal) => metal.id === structure.clasp?.metal) || CLASP_METALS[0]).color);
     pocket.visible = Boolean(structure.pocket?.show);
+    assignLeafSlots();
     pocketCard.visible = Boolean(structure.pocket?.show) && structure.pocket?.card !== false;
     if (pocketCard.visible) paintPocketCard();
     const endpaperHex = rig.data.details?.endpaper?.color || "#efe6d4";
@@ -2102,7 +2106,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     if (structure.slipcase?.show) paintCaseLabel();
     setCase(caseAmount);
     applySeal();
-    updateBand(1, { open: frontPivot.rotation.y < -0.02 });
+    updateBand(wasFastened ? 0 : 1, { open: frontPivot.rotation.y < -0.001 });
   }
 
   let lookReady = false;
@@ -2586,9 +2590,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     // Shelf top surface in body-local coordinates sits just below y = -d.height * 0.5;
     // keep the ribbon safely behind the front cover all the way to the board's bottom
     // edge before curving forward (+z) across the shelf timber.
-    const coverClearDrop = Math.max(0.18, d.height * 0.5 - (-anchorY) + 0.006);
-    const floorDrop = coverClearDrop + 0.012;
-    const turnStart = coverClearDrop;
+    const turnStart = bendStart(anchorY);
+    const floorDrop = turnStart + ribbonBendRadius;
 
     for (let i = 0; i < count; i += 1) {
       const o = i * 3;
@@ -2602,9 +2605,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       // Free studio hang coordinates
       const freeX = bx + sinA * bend * length * 0.36;
       const freeY = by + Math.abs(sinA) * bend * length * 0.04;
-      const freeZ = bz + Math.sin(t * Math.PI) * billow;
+      const freeTail = clamp((drop - turnStart) / (length - turnStart), 0, 1);
+      const freeZ = bz + Math.sin(freeTail * Math.PI) * billow;
       let dYdT = -1;
-      let dZdT = Math.cos(t * Math.PI) * Math.PI * (billow / length);
+      let dZdT = freeTail > 0 ? Math.cos(freeTail * Math.PI) * Math.PI * billow / (length - turnStart) : 0;
 
       // Shelf-draped coordinates: falls to shelf top, curves smoothly forward (+z) across timber.
       let x = freeX;
@@ -2612,7 +2616,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       let z = freeZ;
       if (rest > 0.0005 && drop > turnStart) {
         const excess = drop - turnStart;
-        const arcR = 0.045;
+        const arcR = ribbonBendRadius;
         let shelfY;
         let shelfZ;
         let sDy;
@@ -2626,7 +2630,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
         } else {
           const run = excess - arcR * Math.PI * 0.5;
           // Gentle organic curl along the shelf surface, never dipping below floorDrop
-          shelfY = -(turnStart + arcR) + Math.sin(run * 14) * 0.0028 + run * 0.012;
+          shelfY = -floorDrop + Math.sin(run * 14) * 0.0028 + run * 0.012;
           shelfZ = bz + arcR + run;
           sDy = 0.012;
           sDz = 1;
@@ -2736,6 +2740,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     motion,
     frontPivot,
     frontCover,
+    backCover,
+    ribbons: [ribbon, secondRibbon],
     pageBlock,
     leaves,
     get pagePivots() { return leaves; },
@@ -2764,6 +2770,12 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     stepSwaps,
     get hasActiveSwaps() { return Object.keys(swapRuns).length > 0; },
     get trimScale() { return body.scale.y; },
+    get shelfPadding() {
+      const tail = casePanels[3];
+      if (slipcase.visible) return tail.scale.y * 0.5 - tail.position.y - d.height * 0.5;
+      if (rig.data.details.ribbon?.show) return ribbonClearance + ribbonBendRadius;
+      return band.visible ? BAND_THICK : 0.001;
+    },
     releaseSwaps,
     setResolution,
     setLeafPage,
@@ -2772,6 +2784,11 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     swayRibbon,
     updateBand,
     get hasBand() { return Boolean(rig.data.structure?.band?.show || rig.data.structure?.clasp?.show); },
+    get inCase() { return slipcase.visible && slipcase.position.x < d.width + 0.008; },
+    get fastened() {
+      return (band.visible && band.position.x < d.width - bandX + BAND_WIDTH * 0.5 + 0.005)
+        || (clasp.visible && clasp.position.x < 0.12);
+    },
     setCase,
     setGlint,
     clearLeaves,

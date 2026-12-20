@@ -1377,18 +1377,36 @@ function beginArrival() {
   requestFrame();
 }
 
+// The trim is already aligned at the foot. A tilted binding rests on its
+// lower corner, including the case wall or the ribbon folded underneath.
+function seatOnShelf(rig, focus, dragged = false, delta = 0, speed = 0) {
+  const { root, contactShadow, trimScale, base } = rig;
+  const sin = Math.sin(root.rotation.z);
+  const cos = Math.cos(root.rotation.z);
+  const foot = base.height * 0.5;
+  const support = root.scale.x * (cos * (foot + trimScale * rig.shelfPadding)
+    + Math.abs(sin) * trimScale * (base.width * 0.5 + 0.025));
+  const target = shelfBoardTop + lerp(support + 0.001, foot + 0.15, focus) + (dragged ? 0.12 : 0);
+  root.position.y = speed
+    ? Math.max(shelfBoardTop + support, damp(root.position.y, target, speed, delta))
+    : target;
+
+  // Keep the soft footprint level on the timber even as the book lifts.
+  const drop = (root.position.y - shelfBoardTop - 0.002) / root.scale.x;
+  contactShadow.rotation.z = -root.rotation.z;
+  contactShadow.position.set(-drop * sin, -drop * cos, -0.08 * focus);
+}
+
 function snapRigToShelfSlot(rig, index) {
   const slot = shelfSlot(index);
-  rig.root.position.set(
-    slot.x,
-    shelfBoardTop + rig.base.height * 0.5 + slot.focus * 0.15,
-    slot.z
-  );
+  rig.root.position.set(slot.x, 0, slot.z);
   rig.root.rotation.set(0, slot.rotationY, slot.rotationZ);
   rig.root.scale.setScalar(slot.scale);
+  seatOnShelf(rig, slot.focus);
   rig.motion.position.y = 0;
   rig.motion.rotation.set(0, 0, 0);
   rig.frontPivot.rotation.y = 0;
+  rig.setSpreadProgress(0);
   rig.pagePivots.forEach((pagePivot) => {
     pagePivot.rotation.y = 0;
     pagePivot.rotation.z = 0;
@@ -1459,16 +1477,15 @@ function updateShelfLayout(delta, elapsed) {
     const slot = shelfSlot(dragSlotIndex(index));
     // The book being moved is lifted off the shelf and brought forward.
     if (dragged) slot.z += 0.28;
-    const targetY = shelfBoardTop + rig.base.height * 0.5 + slot.focus * 0.15 + (dragged ? 0.12 : 0);
     const speed = reducedMotion ? 1000 : settling ? 8.5 : 12;
     rig.lastOffset = slot.offset;
 
     rig.root.position.x = damp(rig.root.position.x, slot.x, speed, delta);
-    rig.root.position.y = damp(rig.root.position.y, targetY, speed * 0.6, delta);
     rig.root.position.z = damp(rig.root.position.z, slot.z, speed, delta);
     rig.root.rotation.y = damp(rig.root.rotation.y, slot.rotationY, speed, delta);
     rig.root.rotation.z = damp(rig.root.rotation.z, slot.rotationZ, speed, delta);
     rig.root.scale.setScalar(damp(rig.root.scale.x, slot.scale, speed, delta));
+    seatOnShelf(rig, slot.focus, dragged, delta, speed * 0.6);
 
     const nextOpacity = reducedMotion
       ? slot.opacity
@@ -1480,7 +1497,7 @@ function updateShelfLayout(delta, elapsed) {
     rig.hit.visible = nextOpacity > 0.12;
     if (!rig.root.visible) return;
     rig.setShelfRest(1);
-    if (rig.hasBand && rig.updateBand(delta, { tug: hoveredIndex === index && !reducedMotion })) motion = true;
+    if (rig.hasBand && rig.updateBand(delta, { tug: hoveredIndex === index && !rig.inCase && !reducedMotion })) motion = true;
     if (!rig.painted) {
       // Books are painted as they come into view, at most two a frame.
       if (paintBudget > 0) {
@@ -1493,7 +1510,7 @@ function updateShelfLayout(delta, elapsed) {
 
     const isHovered = hoveredIndex === index && mode === "hero" && !shelfDrag.active;
     const hoverPreview = isHovered && !reducedMotion;
-    const hoverAngle = hoverPreview && !rig.hasBand ? -0.085 : 0;
+    const hoverAngle = hoverPreview && !rig.hasBand && !rig.inCase ? -0.085 : 0;
     const settle = reducedMotion ? 1000 : 13;
     rig.frontPivot.rotation.y = damp(rig.frontPivot.rotation.y, hoverAngle, settle, delta);
     rig.pagePivots.forEach((pagePivot) => {
@@ -1529,10 +1546,16 @@ function printLeaf(rig, pivot, leaf, sides = [0, 1]) {
   });
 }
 
+// The outer sheets fan out only slightly beyond the supporting board.
+const coverRest = -Math.PI + 0.038;
+const leafRest = (order, turned) => turned
+  ? coverRest + 0.004 + order * 0.003
+  : -0.019 + order * 0.0035;
+
 /** Put a recycled leaf straight into its resting pose on one of the piles. */
 function settleLeaf(pivot, turned) {
   const order = pivot.userData.order;
-  pivot.rotation.y = turned ? -Math.PI + 0.085 + order * 0.014 : -0.038 + order * 0.008;
+  pivot.rotation.y = leafRest(order, turned);
   pivot.rotation.z = 0;
   pivot.position.z = turned ? pivot.userData.turnedZ : pivot.userData.restZ;
   const flex = pivot.userData.flex;
@@ -1800,13 +1823,17 @@ function goToPage(pageIndex) {
 }
 
 function updatePaginatedBook(rig, delta, openAmount = 1) {
-  const amount = clamp(openAmount, 0, 1);
   const speed = reducedMotion ? 1000 : 10.5;
-  const hovering = mode === "detail" && !readingOpen && detailBookHovered && !reducedMotion;
+  const hovering = mode === "detail" && !readingOpen && detailBookHovered && !reducedMotion && !rig.inCase && !casePreviewTarget;
+  // Slide the closures clear of the fore-edge before lifting the board.
+  // On reversal, hold them clear until the board has seated again.
+  const release = openAmount > 0 || (!reducedMotion && rig.frontPivot.rotation.y < -0.001);
+  if (rig.hasBand && rig.updateBand(reducedMotion ? 1 : delta, { open: release, tug: hovering })) motion = true;
+  const amount = rig.fastened || rig.inCase ? 0 : clamp(openAmount, 0, 1);
   // A banded book does not crack open under the pointer: the band tugs instead.
   const hoverCrack = hovering && !rig.hasBand ? -0.16 : 0;
   const coverTarget = amount > 0
-    ? (-Math.PI + 0.055) * amount
+    ? coverRest * amount
     : hoverCrack;
   const localSpread = currentSpread - rig.leafBase;
   const peekWanted = mode === "detail" && readingOpen && !pageDrag.active && !reducedMotion ? pagePeek.side : 0;
@@ -1836,25 +1863,24 @@ function updatePaginatedBook(rig, delta, openAmount = 1) {
       rig.frontPivot.rotation.y = coverSpring.value;
     }
   }
-  // The band slips off the fore-edge as the cover is opened, and back on.
-  const bandOpen = coverTarget < -0.02 || rig.frontPivot.rotation.y < -0.02;
-  if (rig.updateBand(reducedMotion ? 1 : delta, { open: bandOpen, tug: hovering })) motion = true;
-
+  const openAngle = -rig.frontPivot.rotation.y;
+  // Reserve more of a narrow opening for the bend of the paper. Let
+  // each leaf reach its own rest angle once the board is fully open.
+  const leafRoom = Math.min(1, openAngle / -coverRest);
+  const maxTurn = leafRoom * lerp(0.3, 1, leafRoom);
+  const clearance = smoothstep(clamp(openAngle / 0.45, 0, 1));
+  let turnedLeaves = rig.leafBase;
   rig.leaves.forEach((pagePivot, leafOrder) => {
     let pageTarget = 0;
-    let positionTarget = pagePivot.userData.restZ;
     let pageTwistTarget = 0;
     let dragCurveBoost = 0;
     let flexTwistTarget = 0;
 
     if (leafOrder < PRINTED_LEAVES) {
       const isTurned = leafOrder < localSpread;
-      const unturnedTarget = -0.038 + leafOrder * 0.008;
-      const turnedTarget = -Math.PI + 0.085 + leafOrder * 0.014;
+      const unturnedTarget = leafRest(leafOrder, false);
+      const turnedTarget = leafRest(leafOrder, true);
       pageTarget = isTurned ? turnedTarget : unturnedTarget;
-      positionTarget = isTurned
-        ? pagePivot.userData.turnedZ
-        : pagePivot.userData.restZ;
 
       if (pageDrag.active && pageDrag.direction !== 0) {
         const dragLeafOrder = pageDrag.direction > 0
@@ -1868,9 +1894,6 @@ function updatePaginatedBook(rig, delta, openAmount = 1) {
           pageTarget = pageDrag.direction > 0
             ? lerp(unturnedTarget, turnedTarget, dragProgress)
             : lerp(turnedTarget, unturnedTarget, dragProgress);
-          positionTarget = pageDrag.direction > 0
-            ? lerp(pagePivot.userData.restZ, pagePivot.userData.turnedZ, dragProgress)
-            : lerp(pagePivot.userData.turnedZ, pagePivot.userData.restZ, dragProgress);
           pageTwistTarget = pageDrag.direction
             * dragEnvelope
             * (0.014 + pageDrag.verticalBias * 0.026);
@@ -1886,25 +1909,14 @@ function updatePaginatedBook(rig, delta, openAmount = 1) {
         dragCurveBoost = peek * 0.045;
         flexTwistTarget = peek * pagePeek.tilt * 0.07;
       }
-
-      pagePivot.position.z = damp(
-        pagePivot.position.z,
-        pagePivot.userData.restZ
-          + (positionTarget - pagePivot.userData.restZ) * amount,
-        speed,
-        delta
-      );
     } else {
       pageTarget = -0.006 + (leafOrder - PRINTED_LEAVES) * 0.003;
-      pagePivot.position.z = damp(
-        pagePivot.position.z,
-        pagePivot.userData.restZ,
-        speed,
-        delta
-      );
     }
 
-    pagePivot.rotation.y = damp(pagePivot.rotation.y, pageTarget * amount, speed, delta);
+    // Never let a turning leaf overtake the board on a reversal. Near
+    // closure it folds flat against the block along with the cover.
+    const turn = damp(pagePivot.rotation.y, pageTarget * amount, speed, delta);
+    pagePivot.rotation.y = Math.max(turn, leafRest(leafOrder, true) * maxTurn);
     pagePivot.rotation.z = damp(pagePivot.rotation.z, pageTwistTarget * amount, speed, delta);
     const turnProgress = clamp(Math.abs(pagePivot.rotation.y) / Math.PI, 0, 1);
     const midTurn = Math.sin(Math.PI * turnProgress);
@@ -1918,9 +1930,18 @@ function updatePaginatedBook(rig, delta, openAmount = 1) {
     const restArchTarget = amount > 0 && leafOrder < PRINTED_LEAVES
       ? amount * 0.032 * archDir * (1 - midTurn * 0.85)
       : 0;
-    updateFlexiblePage(pagePivot, curveTarget, delta, false, flexTwistTarget * amount, restArchTarget);
+    updateFlexiblePage(pagePivot, curveTarget, delta, false, flexTwistTarget * amount, restArchTarget, clearance);
+    const lift = smoothstep(clamp((turnProgress - 0.25) * 2, 0, 1));
+    pagePivot.userData.lift = lift;
+    turnedLeaves += lift;
   });
-  rig.setSpreadProgress?.(currentSpread / Math.max(1, spreadLimit()), amount);
+  // Thickness edits move both piles in the same frame. Only the rotation
+  // carries inertia, so a newly thinned book cannot leave sheets outside.
+  rig.setSpreadProgress(turnedLeaves / Math.max(1, rig.leafCount) * smoothstep(clamp((openAngle - 2.6) / 0.5, 0, 1)));
+  for (const pivot of rig.leaves) {
+    const { restZ, turnedZ, lift } = pivot.userData;
+    pivot.position.z = lerp(restZ, turnedZ, lift);
+  }
 }
 
 function applyPageReleaseImpulse(turnDirection) {
@@ -2562,7 +2583,15 @@ function frame(time) {
     } else if (controls.update()) {
       cameraMotion = true;
     }
-    updatePaginatedBook(activeBook, delta, getDetailOpenAmount());
+    const openAmount = getDetailOpenAmount();
+    const seated = reducedMotion || activeBook.frontPivot.rotation.y > -0.001;
+    const wantedCase = !openAmount && seated && !photoMode && activeBook.data.structure?.slipcase?.show ? casePreviewTarget : 0;
+    if (casePreview !== wantedCase) {
+      casePreview = reducedMotion ? wantedCase : clamp(casePreview + Math.sign(wantedCase - casePreview) * delta / 0.26, 0, 1);
+      activeBook.setCase(casePreview);
+      motion = true;
+    }
+    updatePaginatedBook(activeBook, delta, openAmount);
     updateReadingFit(delta);
     updateSheetShare(delta);
     updateReadingAmount(delta);
@@ -2578,13 +2607,6 @@ function frame(time) {
       activeBook.motion.rotation.y = damp(activeBook.motion.rotation.y, targetRy, 8.5, delta);
     }
     if (activeBook.stepSwaps(delta)) motion = true;
-    const wantedCase = !readingOpen && !photoMode && activeBook.data.structure?.slipcase?.show ? casePreviewTarget : 0;
-    if (Math.abs(casePreview - wantedCase) > 0.001) {
-      casePreview = reducedMotion ? wantedCase : damp(casePreview, wantedCase, 8.5, delta);
-      if (Math.abs(casePreview - wantedCase) < 0.002) casePreview = wantedCase;
-      activeBook.setCase(casePreview);
-      motion = true;
-    }
     const targetInspectScale = getInspectScale();
     if (Math.abs(activeBook.root.scale.x - targetInspectScale) > 0.001) {
       const nextScale = reducedMotion ? targetInspectScale : damp(activeBook.root.scale.x, targetInspectScale, 10, delta);
@@ -3662,7 +3684,8 @@ function updateFlexiblePage(
   delta,
   immediate = false,
   targetTwist = 0,
-  targetRestArch = 0
+  targetRestArch = 0,
+  clearance = 1
 ) {
   const flex = pagePivot.userData.flex;
   if (!flex) return;
@@ -3725,6 +3748,15 @@ function updateFlexiblePage(
     }
   }
 
+  if (clearance < 1) {
+    nextCurve *= clearance;
+    nextTwist *= clearance;
+    nextRestArch *= clearance;
+  }
+  // Reduced motion snaps to the target on every tick. A settled sheet
+  // already has the right vertices and normals, even during a camera move.
+  if (settleImmediately && flex.curve === nextCurve && flex.twist === nextTwist
+      && flex.restArch === nextRestArch) return;
   if (
     !settleImmediately
     && Math.abs(nextCurve - flex.curve) < 0.00001
@@ -3972,15 +4004,14 @@ function onDetailBookPointerEnd(event) {
   detailPress.pointerId = null;
 }
 
-/** Project the open spread width onto screen pixels so page drag tracks 1:1. */
+/** Measure a board in screen pixels, including the selected trim. */
 function measurePageSpanPx() {
   if (!activeBook) return 220;
-  const a = new THREE.Vector3(-activeBook.base.width * 0.5, 0, 0);
-  const b = new THREE.Vector3(activeBook.base.width * 0.5, 0, 0);
-  activeBook.root.updateWorldMatrix(true, true);
+  const half = activeBook.base.width * activeBook.trimScale * 0.5;
+  const a = new THREE.Vector3(-half, 0, 0);
+  const b = new THREE.Vector3(half, 0, 0);
   activeBook.root.localToWorld(a).project(camera);
   activeBook.root.localToWorld(b).project(camera);
-  // Full 180-degree turn travels roughly 1.55x one page's projected screen width.
   const pagePx = Math.abs(b.x - a.x) * 0.5 * viewWidth;
   return clamp(pagePx * 1.35, 110, 520);
 }
@@ -4688,7 +4719,7 @@ function addRoom() {
 
   const shadowStrip = createMesh(shared.plane, new THREE.MeshBasicMaterial({
     color: 0x2f1d13,
-    alphaMap: getContactShadowTexture(),
+    map: getContactShadowTexture(),
     transparent: true,
     opacity: 0.28,
     depthWrite: false
