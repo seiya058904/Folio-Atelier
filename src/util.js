@@ -173,3 +173,16 @@ export const ATELIER_PALETTE = Object.freeze({
   light: "#ffe8c2",
   fill: "#d8e3e7"
 });
+
+// A room's pale light can be almost white even when its walls are black.
+// Tint a matched set of papers and inks, leaving the actual light untouched.
+export function interfacePalette(wall, night) {
+  const dark = night || luminance(wall) < .24;
+  return dark ? {
+    dark, paper: mixHex("#112421", wall, .09), pale: mixHex("#21312f", wall, .10),
+    ink: "#fff4df", soft: "#d3cec1", accent: "#f1c782"
+  } : {
+    dark, paper: mixHex("#ede3cf", wall, .14), pale: mixHex("#fff9ed", wall, .12),
+    ink: "#192f2b", soft: "#51594f", accent: "#81501c"
+  };
+}

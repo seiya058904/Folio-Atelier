@@ -224,8 +224,7 @@ export function createStudioUi({ store, engine, audio }) {
       button.tabIndex = selected ? 0 : -1;
     });
     body.setAttribute("aria-labelledby", `tab-${tab}`);
-    // Place indicator synchronously when tabs are already laid out (zero 1-frame lag).
-    placeTabIndicator();
+    // Measure once, after the pane and its selection have both changed.
     requestAnimationFrame(() => {
       placeTabIndicator();
       keepTabInView();
@@ -246,6 +245,7 @@ export function createStudioUi({ store, engine, audio }) {
   }
   new ResizeObserver(() => {
     placeTabIndicator();
+    keepTabInView();
     updateTabEdges();
   }).observe(tabsElement);
 
@@ -278,6 +278,7 @@ export function createStudioUi({ store, engine, audio }) {
   }, { passive: false });
 
   function setTab(next, { focusView = true } = {}) {
+    if (currentPane && next !== tab) currentPane.scroll = body.scrollTop;
     if (next !== "pages") pendingPage = null;
     setShareMenu(false);
     if (next !== "structure") engine.setCasePreview?.(false);
@@ -337,6 +338,7 @@ export function createStudioUi({ store, engine, audio }) {
       const thumb = entry.target.thumb;
       if (!thumb) return;
       thumb.visible = entry.isIntersecting;
+      if (thumb.pending) entry.target.classList.toggle("is-pending", thumb.visible);
       if (thumb.visible) requestThumb(thumb);
     });
   }, { root: body, rootMargin: "160px 0px" });
@@ -359,7 +361,7 @@ export function createStudioUi({ store, engine, audio }) {
       if (source) entry.shown = name;
     }
     if (source) canvas.getContext("2d").drawImage(source, 0, 0);
-    else canvas.classList.add("is-pending");
+    else entry.pending = true;
     buildingPane?.thumbs.push(entry);
     return canvas;
   }
@@ -379,7 +381,7 @@ export function createStudioUi({ store, engine, audio }) {
       const entry = thumbQueue.shift();
       entry.queued = false;
       const { canvas } = entry;
-      if (!bookId || !canvas.isConnected) continue;
+      if (!bookId || !entry.visible || !canvas.isConnected || canvas.closest(".pane[hidden]")) continue;
       const key = entry.key();
       if (key === entry.shown) continue;
       const cached = thumbCache.get(key);
@@ -405,8 +407,9 @@ export function createStudioUi({ store, engine, audio }) {
         }
       }
       entry.shown = key;
-      if (canvas.classList.contains("is-pending")) {
+      if (entry.pending) {
         // The first picture fades in over its placeholder.
+        entry.pending = false;
         canvas.classList.remove("is-pending");
         canvas.classList.add("is-fresh");
       }
@@ -464,7 +467,7 @@ export function createStudioUi({ store, engine, audio }) {
   function shapeGlyph(shape) {
     const canvas = h("canvas", { width: 60, height: 60 });
     const ctx = canvas.getContext("2d");
-    ctx.strokeStyle = getComputedStyle(body).getPropertyValue("--ink-soft").trim() || "#5e5346";
+    ctx.strokeStyle = glyphInk();
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     if (shape === "oval") ctx.ellipse(30, 30, 17, 23, 0, 0, Math.PI * 2);
@@ -485,7 +488,8 @@ export function createStudioUi({ store, engine, audio }) {
     return canvas;
   }
 
-  const glyphInk = () => getComputedStyle(body).getPropertyValue("--ink-soft").trim() || "#231d17";
+  const glyphInk = () => document.documentElement.style.getPropertyValue("--ink-soft") || "#51594f";
+  new MutationObserver(refreshThumbs).observe(document.documentElement, { attributeFilter: ["data-tone"] });
   const glyphCanvas = () => h("canvas", { class: "tile__glyph", width: 96, height: 96 });
 
   function motifThumb(key) {
@@ -1827,12 +1831,38 @@ export function createStudioUi({ store, engine, audio }) {
     } });
   }
 
-  function selectPage(pageId, { jump = true } = {}) {
+  function selectPage(pageId) {
     pendingPage = null;
     selectedPageId = pageId;
-    renderBody({ keepScroll: true });
-    if (jump) jumpToPage(pageId);
+    followPage();
+    jumpToPage(pageId);
     revealEditor();
+  }
+
+  // Turning a leaf only changes the current row and its editor. Keep the
+  // list, scroll position, page actions and typesetting controls alive.
+  function followPage() {
+    const list = currentPane?.element.querySelector(".page-list");
+    const selected = book()?.pages.find((page) => page.id === selectedPageId);
+    if (!list || !selected) return;
+    const row = list.querySelector(`[data-page="${CSS.escape(selected.id)}"]`);
+    if (!row || row.getAttribute("aria-current") === "true") return;
+    const editor = pageEditor(selected);
+    const previous = list.nextElementSibling;
+    if (previous.matches(".page-editor")) previous.replaceWith(editor);
+    else {
+      previous.querySelector(".field__label").textContent = t("Add after this page");
+      list.after(editor);
+    }
+    list.querySelector('[aria-current="true"]')?.setAttribute("aria-current", "false");
+    row.setAttribute("aria-current", "true");
+    revealRow(list, row);
+  }
+
+  function revealRow(list, row) {
+    const { top, bottom } = row.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (top < bounds.top || bottom > bounds.bottom) list.scrollTop += top - bounds.top - list.clientHeight / 3;
   }
 
   function pageEditor(page) {
@@ -2105,7 +2135,8 @@ export function createStudioUi({ store, engine, audio }) {
 
     const addPage = (type) => {
       const page = createPage(type);
-      const at = selected ? current.pages.indexOf(selected) + 1 : current.pages.length;
+      const index = current.pages.findIndex((entry) => entry.id === selectedPageId);
+      const at = index < 0 ? current.pages.length : index + 1;
       pendingPage = selectedPageId = page.id;
       edit(() => { book().pages.splice(at, 0, page); }, ["pages"], { rerender: true });
       revealEditor();
@@ -2246,8 +2277,8 @@ export function createStudioUi({ store, engine, audio }) {
     if (!entering) return;
     // A tab coming into view settles in group by group (CSS; cheap: opacity
     // and transform only). A rebuild of the open tab does not replay it.
-    pane.element.classList.remove("is-entering");
-    void pane.element.offsetWidth;
+    // The inactive pane was display:none. Its animations restart on show
+    // without reading offsetWidth and forcing layout of every group.
     pane.element.classList.add("is-entering");
     clearTimeout(pane.enterTimer);
     pane.enterTimer = setTimeout(() => pane.element.classList.remove("is-entering"), 640);
@@ -2313,11 +2344,7 @@ export function createStudioUi({ store, engine, audio }) {
       const list = pane.element.querySelector(".page-list");
       if (list) list.scrollTop = listTop || 0;
       const row = list?.querySelector('[aria-current="true"]');
-      if (row) {
-        const { top, bottom } = row.getBoundingClientRect();
-        const bounds = list.getBoundingClientRect();
-        if (top < bounds.top || bottom > bounds.bottom) list.scrollTop += top - bounds.top - list.clientHeight / 3;
-      }
+      if (row) revealRow(list, row);
     }
     restoreFocus(focus);
     if (before) glideList(pane.element, before);
@@ -2361,10 +2388,11 @@ export function createStudioUi({ store, engine, audio }) {
   /** Show the open tab, building it only if it has never been built or is stale. */
   function showPane() {
     const pane = paneFor(tab);
-    if (currentPane && currentPane !== pane) currentPane.scroll = body.scrollTop;
+    const resetScroll = currentPane?.scroll;
     if (pane.stale) buildPane(pane);
     activate(pane);
-    body.scrollTop = pane.scroll;
+    if (resetScroll || pane.scroll) body.scrollTop = pane.scroll;
+    if (tab === "pages") followPage();
     refreshThumbs();
     updateHeader();
   }
@@ -2374,6 +2402,19 @@ export function createStudioUi({ store, engine, audio }) {
   /* ---------------------------------------------------------------- */
 
   let followQueued = false;
+  const compactCounter = window.matchMedia("(max-width: 509px), (max-height: 500px)");
+  compactCounter.addEventListener("change", () => {
+    if (bookId && engine.pageState.open) updatePageCounter(engine.pageState);
+  });
+
+  function updatePageCounter(state) {
+    const numbers = [state.leftIndex, state.rightIndex].filter((index) => index >= 0).map((index) => index + 1);
+    const range = numbers.join("–");
+    pageCounter.textContent = !numbers.length ? t("{count} pages", { count: state.pages })
+      : engine.readingMode || compactCounter.matches ? range + " / " + state.pages
+      : t(numbers.length > 1 ? "Pages {range} of {count}" : "Page {range} of {count}", { range, count: state.pages });
+  }
+
   function renderPageState(state) {
     if (engine.readingMode && state.open) reading.update(state);
     readerBar.classList.toggle("is-shut", !state.open);
@@ -2392,24 +2433,19 @@ export function createStudioUi({ store, engine, audio }) {
     }
     const entry = state.right || state.left;
     pageLabel.textContent = entry ? entry.label : t("End of the book");
-    const numbers = [state.leftIndex, state.rightIndex].filter((index) => index >= 0).map((index) => index + 1);
-    pageCounter.textContent = engine.readingMode && numbers.length
-      ? numbers.join("–") + " / " + state.pages
-      : numbers.length
-      ? t(numbers.length > 1 ? "Pages {range} of {count}" : "Page {range} of {count}", { range: numbers.join("–"), count: state.pages })
-      : t("{count} pages", { count: state.pages });
+    updatePageCounter(state);
 
     // Keep the page list in step with what the book is showing.
     if (tab === "pages" && !pendingPage && !writer && !engine.readingMode) {
       const visible = [state.right?.source, state.left?.source].filter(Boolean);
       if (visible.length && !visible.includes(selectedPageId)) {
         selectedPageId = visible[0];
-        // Rebuild after the turn has started, and once for a quick run of turns.
+        // Follow once per burst, after the turn has started.
         if (!followQueued) {
           followQueued = true;
           whenIdle(() => {
             followQueued = false;
-            if (tab === "pages" && book() && !writer && !pendingPage) renderBody({ keepScroll: true });
+            if (tab === "pages" && book() && !writer && !pendingPage) followPage();
           }, 240);
         }
       }
@@ -2525,7 +2561,10 @@ export function createStudioUi({ store, engine, audio }) {
     // Raised for writing, the sheet leaves room only for a small live view of
     // the book: the reading controls step aside.
     experienceElement.classList.toggle("is-sheet-high", share > 0.7);
-    experienceElement.style.setProperty("--sheet-height", `${(share * 100).toFixed(2)}dvh`);
+    const height = `${(share * 100).toFixed(2)}dvh`;
+    panel.style.setProperty("--sheet-height", height);
+    readerBar.style.setProperty("--sheet-height", height);
+    grabber.setAttribute("aria-expanded", String(share > .7));
     engine.setSheetShare(share, immediate);
   }
 
@@ -2533,7 +2572,8 @@ export function createStudioUi({ store, engine, audio }) {
     if (!narrowView() || event.button !== 0 || event.isPrimary === false) return;
     const onGrabber = grabber.contains(event.target);
     if (!onGrabber && event.target.closest("button, input, a, textarea, [role='tab']")) return;
-    Object.assign(sheetDrag, { pointerId: event.pointerId, startY: event.clientY, from: sheetStop, moved: false, samples: [] });
+    const from = panel.getBoundingClientRect().height / window.innerHeight;
+    Object.assign(sheetDrag, { pointerId: event.pointerId, startY: event.clientY, from, moved: false, samples: [] });
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
 
@@ -2571,7 +2611,9 @@ export function createStudioUi({ store, engine, audio }) {
     }
     // A flick carries it on to the next stop in that direction.
     const projected = sheetDrag.share + velocity * 0.16;
-    sheetStop = SHEET_STOPS.reduce((best, stop) => (Math.abs(stop - projected) < Math.abs(best - projected) ? stop : best));
+    if (event.type === "pointerup") {
+      sheetStop = SHEET_STOPS.reduce((best, stop) => (Math.abs(stop - projected) < Math.abs(best - projected) ? stop : best));
+    }
     setSheet(sheetStop);
     sheetDrag.swallowClick = true;
     setTimeout(() => { sheetDrag.swallowClick = false; }, 0);
@@ -2582,6 +2624,7 @@ export function createStudioUi({ store, engine, audio }) {
     element.addEventListener("pointermove", onSheetMove);
     element.addEventListener("pointerup", onSheetEnd);
     element.addEventListener("pointercancel", onSheetEnd);
+    element.addEventListener("lostpointercapture", onSheetEnd);
   });
   grabber.addEventListener("click", () => {
     if (sheetDrag.swallowClick) return;
@@ -3102,11 +3145,11 @@ export function createStudioUi({ store, engine, audio }) {
   $("#reset-view").addEventListener("click", () => engine.resetView());
 
   tabsElement.addEventListener("keydown", (event) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
     const index = TABS.findIndex((entry) => entry.id === tab);
-    setTab(TABS[(index + step + TABS.length) % TABS.length].id);
+    const target = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: TABS.length - 1 }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    setTab(TABS[(target + TABS.length) % TABS.length].id);
     tabsElement.querySelector("[aria-selected='true']")?.focus();
   });
 

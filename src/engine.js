@@ -37,7 +37,7 @@ import { bindRenderer } from "./textures/gl.js";
 import { prefetchBoardGrain } from "./textures/faces.js";
 import { forgetMeasurements, pageFontRuns, paginate } from "./textures/pages.js";
 import { MATERIAL_LOOK, createWoodMicroMaps, getContactShadowTexture, getMaterialMaps } from "./textures/surface.js";
-import { ATELIER_PALETTE, seededRandom } from "./util.js";
+import { ATELIER_PALETTE, interfacePalette, seededRandom } from "./util.js";
 
 const WOOD_TEXTURE_URL = "./assets/walnut.webp";
 const woodTextureImage = new Image();
@@ -294,6 +294,10 @@ const detailPress = {
 };
 const viewTween = {
   active: false,
+  orbiting: false,
+  inspect: false,
+  yawRate: 0,
+  carry: 0,
   time: 0,
   duration: 0.85,
   from: new THREE.Spherical(),
@@ -436,20 +440,27 @@ function applyPageTheme() {
   clearTimeout(pageThemeTimer);
   pageThemeTimer = 0;
   if (!pendingPageTheme) return;
-  const { palette, accent } = pendingPageTheme;
+  const { wall } = pendingPageTheme;
   pendingPageTheme = null;
   pageThemeAt = performance.now();
-  const rootStyle = document.documentElement.style;
-  rootStyle.setProperty("--paper", palette.paper);
-  rootStyle.setProperty("--paper-deep", palette.paperDeep);
-  rootStyle.setProperty("--paper-pale", palette.paperPale);
-  rootStyle.setProperty("--ink", palette.ink);
-  rootStyle.setProperty("--ink-soft", palette.inkSoft);
-  rootStyle.setProperty("--walnut", palette.shelf);
-  rootStyle.setProperty("--walnut-deep", palette.shelfDark);
-  rootStyle.setProperty("--rule", `color-mix(in srgb, ${palette.ink} 24%, transparent)`);
-  rootStyle.setProperty("--accent", accent);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", palette.paper);
+  const ui = interfacePalette(wall, room.light === "night");
+  const root = document.documentElement;
+  const tone = ui.dark ? "dark" : "light";
+  if (root.dataset.tone !== tone) {
+    // Change ink and paper on the same paint, even on controls whose
+    // hover states normally ease between colours.
+    if (root.dataset.tone) {
+      root.classList.add("changing-tone");
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("changing-tone")));
+    }
+    root.dataset.tone = tone;
+  }
+  root.style.setProperty("--paper", ui.paper);
+  root.style.setProperty("--paper-pale", ui.pale);
+  root.style.setProperty("--ink", ui.ink);
+  root.style.setProperty("--ink-soft", ui.soft);
+  root.style.setProperty("--accent", ui.accent);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", ui.paper);
 }
 
 function applyTheme(palette, accent) {
@@ -461,7 +472,7 @@ function applyTheme(palette, accent) {
   // grows with the studio. A single change (a swatch) restyles at once; while
   // a colour is being dragged the 3D room follows every frame and the page
   // waits until the hand rests.
-  pendingPageTheme = { palette, accent };
+  pendingPageTheme = palette;
   const now = performance.now();
   const streaming = now - themeRequestAt < PAGE_THEME_INTERVAL_MS;
   themeRequestAt = now;
@@ -770,6 +781,7 @@ function applyRoomSettings() {
 
 /** Choose the shelf style and light for the room. */
 function setRoom(next = {}) {
+  const previous = room;
   room = {
     shelf: Object.hasOwn(SHELF_STYLES, next.shelf) ? next.shelf : room.shelf,
     light: Object.hasOwn(LIGHT_PRESETS, next.light) ? next.light : room.light,
@@ -781,9 +793,14 @@ function setRoom(next = {}) {
     layoutTravel = spineMix = Number(room.layout === "spines");
     return;
   }
-  applyRoomSettings();
-  themeKey = "";
-  applySelectedTheme();
+  const lighting = previous.light !== room.light || previous.shelf !== room.shelf;
+  if (lighting) applyRoomSettings();
+  if (lighting || previous.follow !== room.follow) {
+    themeKey = "";
+    applySelectedTheme();
+  } else if (previous.layout === room.layout && previous.bookends === room.bookends) {
+    return;
+  } else shadowHold = 2;
   emit("onRoomChange", { ...room });
   requestFrame();
 }
@@ -794,11 +811,11 @@ function applySelectedTheme() {
   else applyTheme(roomPalette(), ROOM_ACCENT);
   // The book still lends its foil to the studio's accents. Set on the panel
   // alone, so only the panel is restyled.
-  const accent = book && !room.follow ? book.foil.color : "";
+  const accent = book?.foil.color || "";
   if (accent !== studioAccent) {
     studioAccent = accent;
-    if (accent) studioPanel.style.setProperty("--accent", accent);
-    else studioPanel.style.removeProperty("--accent");
+    if (accent) studioPanel.style.setProperty("--binding-foil", accent);
+    else studioPanel.style.removeProperty("--binding-foil");
   }
 }
 
@@ -1145,7 +1162,6 @@ function mountShelfRig(book, index) {
   bookRigs[index] = rig;
   shelfStage.add(rig.root);
   snapRigToShelfSlot(rig, index);
-  rig.root.visible = rig.opacity > 0.004;
   return rig;
 }
 
@@ -1177,7 +1193,7 @@ function keepCompiledMaterial(material) {
   delete properties.envMap;
 }
 
-function syncShelfRigs() {
+function syncShelfRigs(snapExisting = false) {
   let changed = false;
   packedShelf = packShelf(books, position, spineMix, SHELF_KEEP_RADIUS + 1, shelfDrag);
   const large = books.length > SHELF_CACHE_SIZE;
@@ -1191,6 +1207,11 @@ function syncShelfRigs() {
       changed = true;
     });
   }
+  // Only the retained books need resetting on a jump or return. Newly
+  // mounted volumes are already seated by mountShelfRig.
+  if (snapExisting) bookRigs.forEach((rig, index) => {
+    if (rig.root.parent === shelfStage) snapRigToShelfSlot(rig, index);
+  });
   // During a reorder, one volume can borrow an adjacent slot.
   const radius = room.layout === "spines" || spineMix > 0
     ? SHELF_KEEP_RADIUS : SHELF_LOAD_RADIUS + Number(shelfDrag.active);
@@ -1461,10 +1482,7 @@ function selectIndex(index, origin) {
     position = reducedMotion ? targetPosition : targetPosition - Math.sign(distance) * 2;
     shelfSpring.velocity = 0;
     setHovered(-1);
-    syncShelfRigs();
-    // Some books belong to both windows. Snap those too, before reusing
-    // their geometry beside a new neighbour on the distant rack.
-    bookRigs.forEach((rig, i) => snapRigToShelfSlot(rig, i));
+    syncShelfRigs(true);
     const job = compileVisibleScene();
     shelfJump = job;
     // A second jump can unmount these volumes before linking finishes.
@@ -1562,6 +1580,7 @@ function seatOnShelf(rig, focus, dragged = false, delta = 0, speed = 0) {
 
 function snapRigToShelfSlot(rig, index) {
   const slot = shelfSlot(dragSlotIndex(index), index);
+  rig.root.visible = slot.opacity > 0.004;
   rig.root.position.set(slot.x, 0, slot.z);
   rig.root.rotation.set(0, slot.rotationY, slot.rotationZ);
   rig.root.scale.setScalar(slot.scale);
@@ -1659,6 +1678,18 @@ function updateShelfLayout(delta) {
   const together = spineMix > 0 && !shelfDrag.active && !rearranging;
   syncShelfRigs();
   let paintBudget = 1;
+  // On a distant jump the whole window may be blank. Spend the first
+  // upload on the book in the middle, then on the destination, before
+  // working outwards. Never pay for two new bindings in a single frame.
+  if (mode === "hero" && books.length > SHELF_CACHE_SIZE && !shelfDrag.active) {
+    const centre = bookRigs[Math.round(position)];
+    const priority = centre && !centre.painted ? centre : bookRigs[selectedIndex];
+    if (priority && !priority.painted && !(priority.arrival > 0)
+      && (priority === centre || Math.abs(selectedIndex - position) <= 2.5)) {
+      paintRig(priority);
+      paintBudget = 0;
+    }
+  }
   lazyPaintPending = false;
   bookRigs.forEach((rig, index) => {
     if (rig.root.parent !== shelfStage) return;
@@ -1707,7 +1738,7 @@ function updateShelfLayout(delta) {
       ? slot.opacity
       : damp(rig.opacity, slot.opacity, settling ? 6 : 14, delta);
     rig.root.visible = nextOpacity > 0.004;
-    rig.setOpacity(nextOpacity);
+    if (nextOpacity !== rig.opacity) rig.setOpacity(nextOpacity);
     rig.setNeighbours(slot);
     rig.contactShadow.visible = true;
     rig.contactShadow.material.opacity = nextOpacity * (dragged ? 0.2 : 0.68);
@@ -2033,12 +2064,22 @@ function setReadingOpen(open, shouldAnnounce = true) {
   requestFrame();
 }
 
+// When the left page is blank, opening text view should show the title or
+// chapter opposite it. Explicit page links and saved places still use goToPage.
+function spreadAnchor() {
+  const pages = activeBook.flat;
+  const left = currentSpread * 2 - 1;
+  const across = pages[left]?.type === "blank" && pages[left + 1] && pages[left + 1].type !== "blank";
+  return anchorAt(pages, across ? left + 1 : Math.max(0, left));
+}
+
 function turnPage(direction) {
   if (mode !== "detail" || !readingOpen) return;
+  if (pageDrag.active) cancelPageDrag();
   const nextSpread = clamp(currentSpread + direction, 0, spreadLimit());
   if (nextSpread === currentSpread) return;
   currentSpread = nextSpread;
-  if (readingMode) readingPlace = anchorAt(activeBook.flat, Math.max(0, currentSpread * 2 - 1));
+  if (readingMode) readingPlace = spreadAnchor();
   syncLeafWindow(activeBook);
   const [give] = response(activeBook.data.interior.paper);
   audio.playCue("page", { rate: (direction > 0 ? 1 : .93) * Math.sqrt(give), gain: .82 });
@@ -2182,7 +2223,7 @@ function updatePaginatedBook(rig, delta, openAmount = 1) {
     const target = pageTarget * amount;
     const underCover = amount < 1 || openAngle < 2.4;
     if (held || reducedMotion || underCover) {
-      spring.value = damp(before, target, held && !reducedMotion ? 44 : speed, delta);
+      spring.value = damp(before, target, held && !reducedMotion ? 68 : speed, delta);
       spring.velocity = held && delta > 0 ? clamp((spring.value - before) / delta, -12, 12) : 0;
     } else {
       spring.value = before;
@@ -2747,6 +2788,9 @@ function finishOpening() {
   if (!activeBook) return;
   applyOpeningPose(1);
   shelfStage.visible = false;
+  // r165 still updates every descendant's world matrix under a hidden
+  // parent. Park the rail with its books intact until the return flight.
+  scene.remove(shelfStage);
   mode = "detail";
   transitionTime = 1;
   controls.target.copy(inspectCameraTarget);
@@ -2781,6 +2825,7 @@ function finishOpening() {
 function closeDetail() {
   if (mode !== "detail" && mode !== "opening") return;
   if (placement?.active || fanning) return;
+  stopOrbit();
   placement = null;
   camera.up.set(0, 1, 0);
   const interruptingOpening = mode === "opening";
@@ -2808,6 +2853,7 @@ function closeDetail() {
   viewTween.active = false;
   pendingView = null;
   mode = "closing";
+  if (!shelfStage.parent) scene.add(shelfStage);
   shelfStage.visible = true;
   transitionTime = 0;
   readingOpen = false;
@@ -2833,18 +2879,13 @@ function closeDetail() {
   transitionCameraTarget.copy(closingCameraTarget);
   experience.classList.remove("is-opening");
   alignShelfToSelection();
-  syncShelfRigs();
+  syncShelfRigs(true);
   closingBookPosition.set(
     0,
     shelfBoardTop + 1.09 * (activeBook.base.height * 0.5 + activeBook.trimScale * activeBook.shelfPadding) + 0.001,
     0.37
   );
   closingBookQuaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), shelfSlot(selectedIndex).rotationY);
-  bookRigs.forEach((rig, index) => {
-    if (rig !== activeBook && rig.root.parent === shelfStage) {
-      snapRigToShelfSlot(rig, index);
-    }
-  });
   experience.classList.remove("mode-detail");
   emit("onMode", mode, activeBook.data);
   emitPageState(false);
@@ -2920,6 +2961,23 @@ const VIEWS = {
   photo_editorial: { turn: -0.68, tilt: -0.44, zoom: 1.14 }
 };
 
+// r165 keeps angular and pan deltas even while controls are disabled. Consume
+// them once without letting that last orbit move the start of the next shot.
+function stopOrbit() {
+  if (!viewTween.orbiting) return;
+  viewTween.orbiting = false;
+  if (!controls.enableDamping) return;
+  const eye = camera.position.clone();
+  const target = controls.target.clone();
+  controls.enableDamping = false;
+  controls.update();
+  controls.enableDamping = true;
+  camera.position.copy(eye);
+  controls.target.copy(target);
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+}
+
 function focusView(name) {
   const view = VIEWS[name] || VIEWS.front;
   if (VIEWS[name]) {
@@ -2930,6 +2988,7 @@ function focusView(name) {
     pendingView = mode === "opening" ? name : null;
     return;
   }
+  stopOrbit();
   const home = new THREE.Spherical().setFromVector3(
     scratchVector.copy(inspectCameraPosition).sub(inspectCameraTarget)
   );
@@ -2945,6 +3004,7 @@ function focusView(name) {
     view.tilt = Math.acos(facing.y) - home.phi;
   }
   viewTween.from.setFromVector3(scratchVector.copy(camera.position).sub(controls.target));
+  viewTween.current.copy(viewTween.from);
   viewTween.fromTarget.copy(controls.target);
   // The spine is half a board closer to the lens. Give taller trims the
   // extra distance needed to clear both toolbars at this station.
@@ -2962,7 +3022,12 @@ function focusView(name) {
   // eases out a little on the way, as a camera on a dolly would.
   const swing = Math.abs(viewTween.to.theta - viewTween.from.theta);
   const lift = Math.abs(viewTween.to.phi - viewTween.from.phi);
-  viewTween.duration = clamp(0.5 + swing * 0.17 + lift * 0.3, 0.5, 1.05);
+  const inspect = !readingMode && !readingAmount && ["front", "spine", "back", "details"].includes(name);
+  viewTween.carry = inspect && viewTween.active && viewTween.inspect ? viewTween.yawRate : 0;
+  viewTween.inspect = inspect;
+  viewTween.duration = inspect
+    ? clamp(0.38 + swing * 0.15 + lift * 0.25, 0.38, 0.9)
+    : clamp(0.5 + swing * 0.17 + lift * 0.3, 0.5, 1.05);
   viewTween.breath = Math.min(0.07, swing * 0.024);
   viewTween.time = 0;
   viewTween.active = true;
@@ -2973,12 +3038,18 @@ function focusView(name) {
 function updateViewTween(delta) {
   if (!viewTween.active) return;
   viewTween.time = Math.min(1, viewTween.time + delta / viewTween.duration);
-  const eased = smootherstep(viewTween.time);
+  const eased = viewTween.inspect ? smoothstep(viewTween.time) : smootherstep(viewTween.time);
+  // Preserve angular velocity across an interrupted inspection, then brake
+  // locally so even a reversal ends exactly on its requested station.
+  const elapsed = viewTween.time * viewTween.duration;
+  const carry = viewTween.carry * elapsed * Math.max(0, 1 - elapsed / .16) ** 3;
+  const yaw = lerp(viewTween.from.theta, viewTween.to.theta, eased) + carry;
+  viewTween.yawRate = delta > 0 ? (yaw - viewTween.current.theta) / delta : 0;
   const breath = 1 + Math.sin(Math.PI * eased) * (viewTween.breath || 0);
   viewTween.current.set(
     lerp(viewTween.from.radius, viewTween.to.radius, eased) * breath,
     lerp(viewTween.from.phi, viewTween.to.phi, eased),
-    lerp(viewTween.from.theta, viewTween.to.theta, eased)
+    yaw
   );
   controls.target.lerpVectors(viewTween.fromTarget, inspectCameraTarget, eased);
   camera.position.setFromSpherical(viewTween.current).add(controls.target);
@@ -3027,7 +3098,7 @@ function frame(time) {
   ambientClock += delta * ambient;
 
   flushRepaints();
-  if (pointerDirty) updateHover();
+  if (pointerDirty && !pageDrag.active) updateHover();
   updateShelfLayout(delta);
   updateLeaving(delta);
   updateTransition(delta);
@@ -3097,7 +3168,6 @@ function frame(time) {
     || shelfMoving
     || themeIsMoving
     || viewTween.active
-    || pageDrag.active
     || shelfDrag.active
     || shelfPan.active
     || rebindTime < 1
@@ -3113,6 +3183,8 @@ function frame(time) {
   // Ambient-only frames are drawn at a gentle rate; the last frame before
   // sleeping is always drawn, at full resolution. Reading mode always stays
   // sharp at full resolution so printed text never blurs.
+  // A stationary hand needs no extra frames after the paper settles.
+  // A new move wakes this frame immediately, even under reduced motion.
   const due = active || wakeRender || !keepGoing || frameStarted - lastRenderAt >= AMBIENT_FRAME_MS;
   if (due) {
     wakeRender = false;
@@ -3229,6 +3301,33 @@ function buildComposer() {
     // It is soft by nature, so it is computed at reduced resolution.
     const scale = quality.aoScale;
     const occlusion = new GTAOPass(scene, camera, Math.ceil(size.x * scale), Math.ceil(size.y * scale));
+    // Beauty and AO use exactly the same pose. The first pass has already
+    // updated the scene. Only points and lines need hiding for the normal
+    // pass, so avoid two whole-scene Map walks (including invisible books).
+    const excluded = [];
+    occlusion.overrideVisibility = () => {
+      scene.traverseVisible((object) => {
+        if (object.isPoints || object.isLine) {
+          excluded.push(object);
+          object.visible = false;
+        }
+      });
+    };
+    occlusion.restoreVisibility = () => {
+      for (const object of excluded) object.visible = true;
+      excluded.length = 0;
+    };
+    const renderAO = occlusion.render.bind(occlusion);
+    occlusion.render = (...args) => {
+      const auto = scene.matrixWorldAutoUpdate;
+      scene.matrixWorldAutoUpdate = false;
+      try {
+        renderAO(...args);
+      } finally {
+        scene.matrixWorldAutoUpdate = auto;
+        if (excluded.length) occlusion.restoreVisibility();
+      }
+    };
     occlusion.setSize = (width, height) => {
       GTAOPass.prototype.setSize.call(occlusion, Math.ceil(width * scale), Math.ceil(height * scale));
     };
@@ -4025,7 +4124,10 @@ async function initialize(options) {
   controls.target.copy(shelfCameraTarget);
   controls.addEventListener("change", requestFrame);
   controls.addEventListener("end", requestFrame);
-  controls.addEventListener("start", () => { viewTween.active = false; });
+  controls.addEventListener("start", () => {
+    viewTween.active = false;
+    viewTween.orbiting = true;
+  });
 
   RectAreaLightUniformsLib.init();
   addRoom();
@@ -4364,11 +4466,12 @@ function updateFlexiblePage(
 }
 
 function setPointerFromEvent(event) {
-  const rect = canvas.getBoundingClientRect();
+  // The canvas always fills the fixed viewport, including below the sheet.
+  // Never force layout of a freshly changed pane on a pointer sample.
   pointer.clientX = event.clientX;
   pointer.clientY = event.clientY;
-  pointer.ndc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.ndc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  pointer.ndc.x = event.clientX / viewWidth * 2 - 1;
+  pointer.ndc.y = 1 - event.clientY / viewHeight * 2;
   pointerDirty = true;
 }
 
@@ -4408,7 +4511,8 @@ function updateHover() {
   }
   if (mode === "detail" && activeBook) {
     setHovered(-1);
-    activeBook.root.updateWorldMatrix(true, true);
+    // Pick the pose just submitted to the screen. Pointer samples can
+    // arrive several times between consecutive renders.
     raycaster.setFromCamera(pointer.ndc, camera);
     if (readingOpen) {
       detailBookHovered = false;
@@ -4701,9 +4805,15 @@ function onPagePointerDown(event) {
 
 function updatePageDragMotion(event, deltaY) {
   const eventTime = event.timeStamp || performance.now();
+  // Pointerup normally repeats the last sample. Preserve a real flick,
+  // but let a pause at the edge cancel the impulse.
+  if (event.type === "pointerup" && pageDrag.progress === pageDrag.lastProgress) {
+    if (eventTime - pageDrag.lastTime > 80) pageDrag.progressVelocity = 0;
+    return;
+  }
   const elapsed = clamp(
     (eventTime - pageDrag.lastTime) / 1000,
-    0.008,
+    0.002,
     0.08
   );
   const instantVelocity = clamp(
@@ -4714,12 +4824,12 @@ function updatePageDragMotion(event, deltaY) {
   pageDrag.progressVelocity = lerp(
     pageDrag.progressVelocity,
     instantVelocity,
-    0.42
+    1 - Math.exp(-elapsed * 48)
   );
   pageDrag.verticalBias = lerp(
     pageDrag.verticalBias,
     clamp(deltaY / 180, -1, 1),
-    0.36
+    1 - Math.exp(-elapsed * 40)
   );
   pageDrag.lastProgress = pageDrag.progress;
   pageDrag.lastTime = eventTime;
@@ -5386,7 +5496,7 @@ function setReadingMode(on, { restore = true, returning = false } = {}) {
       currentSpread = Math.ceil(Math.max(0, start) / 2);
       setReadingOpen(true, false);
     } else {
-      readingPlace = anchorAt(activeBook.flat, pageState().index);
+      readingPlace = spreadAnchor();
       emitPageState();
     }
     focusView("reading");

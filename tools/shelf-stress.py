@@ -73,6 +73,17 @@ with sync_playwright() as p:
     }''')
     page.evaluate('''() => {
       __folioPerf.reset();
+      // The sample includes a 1.7 s pause. With enough idle time the
+      // selected book can legitimately prepare its back before pickup.
+      window.backPaints = [];
+      window.originalPaint = __folioPerf.paint;
+      __folioPerf.paint = function (name, run) {
+        if (name === "back") {
+          const {selectedIndex, shelfMoving} = __folio.engine;
+          backPaints.push({selectedIndex, shelfMoving});
+        }
+        return originalPaint.call(this, name, run);
+      };
       window.sweepTimes = [];
       window.sweeping = true;
       function sample(now) {
@@ -88,9 +99,11 @@ with sync_playwright() as p:
     page.wait_for_timeout(1700)
     result['sweep']=page.evaluate('''() => {
       window.sweeping = false;
+      __folioPerf.paint = originalPaint;
       const gaps = sweepTimes.slice(1).map((time, index) => time - sweepTimes[index]).sort((a, b) => a - b);
       return {
         perf: __folioPerf.snapshot(),
+        backPaints,
         raf: {count: gaps.length, p50: gaps[Math.floor(gaps.length * .5)], p95: gaps[Math.floor(gaps.length * .95)], max: gaps.at(-1), over50: gaps.filter(ms => ms > 50).length},
         long: tasks.slice(),
         resident: __folio.engine.debug.rigs.filter(Boolean).length,
@@ -170,7 +183,10 @@ with sync_playwright() as p:
         assert not errors, errors
         assert result['bookCount'] == 96 and result['resident'] <= 9
         assert result['sweep']['resident'] <= 16 and result['sweep']['title'] == "Archive volume 096"
-        assert not result['sweep']['perf']['paints'].get('back') and result['backReady']
+        backs = result['sweep']['backPaints']
+        assert len(backs) == result['sweep']['perf']['paints'].get('back', {}).get('count', 0)
+        assert backs in ([], [{'selectedIndex': 95, 'shelfMoving': False}]), backs
+        assert result['backReady']
         assert result['pages']['contentsRows'] == 32 and result['pages']['linksAgree']
         assert result['pages']['reflowMatchesCold']
         # Changing the counter's typography must not affect the test. Six

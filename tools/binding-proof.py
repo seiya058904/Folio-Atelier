@@ -144,6 +144,16 @@ with sync_playwright() as playwright:
             assert page.evaluate(fits_stage)
             page.click("#next-page")
             page.wait_for_function("__folio.engine.pageState.spread === 1")
+            # Text view opens on the printed title opposite a blank verso.
+            # The reader can still step back to the blank page explicitly.
+            page.click("#reading-mode")
+            page.click("#reader-type")
+            page.wait_for_selector("#leaf-reader[open]")
+            assert page.evaluate("__folio.engine.pageState.index") == 2
+            page.click("#leaf-prev")
+            assert page.evaluate("__folio.engine.pageState.index") == 1
+            page.click("#leaf-close")
+            page.click("#reading-mode")
             paper.get_by_role("radio", checked=False).first.click()
             page.wait_for_function("__folio.engine.pageState.spread === 0")
             page.get_by_role("radiogroup", name="Leaf", exact=True).get_by_role("radio", checked=False).first.click()

@@ -15,6 +15,7 @@ import { cutDie } from "../src/textures/die.js";
 import { anchorAt, clipAnchor, locateAnchor, paragraphs, readTrail, saveTrail } from "../src/state/reading.js";
 import { hasMotif } from "../src/textures/motifs.js";
 import { fitDisplayText, lineString, pageChunks, pairColumns, tokenize } from "../src/textures/text.js";
+import { derivePalette, interfacePalette, luminance, mixHex } from "../src/util.js";
 
 test("the import map loads the pinned r165 runtime, add-ons and licence from the site", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -110,8 +111,27 @@ test("mixed display type keeps paired punctuation and fits long names without dr
 
 // Locale detection reads the page URL. The book schema otherwise runs in Node.
 globalThis.location = new URL("http://localhost/?lang=en");
-const { BOOK_BLOCK, applyLayout, applyPreset, createBook, createPage, insertManuscript, normalizeBook } = await import("../src/state/schema.js");
+const { BOOK_BLOCK, applyLayout, applyPreset, bookPalette, createBook, createPage, insertManuscript, normalizeBook } = await import("../src/state/schema.js");
 const { createEdition } = await import("../src/data/editions.js");
+
+test("studio ink, hints and focus marks stay legible for every binding and extreme custom colours", () => {
+  const colours = ["#ffffff", "#000000", "#808080", "#ffff00", "#0000ff", "#00ff00", "#ff0000"];
+  const walls = PRESETS.map(({ id }) => bookPalette(createBook({ presetId: id })).wall);
+  walls.push(...colours, ...colours.map((cloth) => derivePalette(cloth).wall));
+  function check(foreground, background, minimum) {
+    const a = luminance(foreground) + .05, b = luminance(background) + .05;
+    assert.ok(Math.max(a / b, b / a) >= minimum, `${foreground} on ${background}`);
+  }
+  for (const night of [false, true]) for (const wall of walls) {
+    const ui = interfacePalette(wall, night);
+    if (night) assert.ok(ui.dark);
+    const studio = mixHex(ui.paper, ui.pale, .78);
+    for (const bg of [ui.paper, ui.pale, studio]) {
+      for (const text of [ui.ink, ui.soft, ui.accent]) check(text, bg, 4.5);
+    }
+    for (const foil of colours) check(mixHex(ui.ink, foil, .36), studio, 3);
+  }
+});
 
 test("each sample is a complete independent edition with a matching plate, concealed picture and card", () => {
   const ids = new Set();

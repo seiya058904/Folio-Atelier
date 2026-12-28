@@ -1,8 +1,10 @@
 /* A warm paper catalogue with the real jackets, including personal dies. */
 #finder {
+  --paper: #fff7e6;
   --ink: #152f2c;
   --ink-soft: #5c6258;
-  --accent: #956028;
+  --accent: #81501c;
+  --hairline: #44391733;
   --rule: #4439172c;
   --gutter: clamp(18px, 3.1vw, 38px);
   --extent: min(790px, 88dvh);
@@ -31,7 +33,7 @@
   letter-spacing: -.02em;
 }
 :lang(zh) .catalog-head h2 { font-size: 1.8rem; letter-spacing: .09em; }
-#finder-close { margin-right: -6px; color: var(--ink); }
+#finder-close { margin-right: -6px; }
 #browse-editions { padding-block: 8px; color: var(--accent); border-color: #9560286b; font-size: .8rem; letter-spacing: .02em; text-transform: none; }
 #browse-editions:hover { color: var(--ink); }
 .finder__field {

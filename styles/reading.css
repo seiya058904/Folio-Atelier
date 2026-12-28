@@ -26,7 +26,7 @@
   transition: opacity var(--duration-slow) var(--ease-out), transform var(--duration-slow) var(--ease-out);
   pointer-events: none;
 }
-.reading-tools::before { inset: 0 0 auto; background: var(--accent); }
+.reading-tools::before { inset: 0 0 auto; background: var(--honey); box-shadow: 0 1px 2px #291500ba; }
 .desk-caption {
   position: fixed;
   z-index: 10;
@@ -114,7 +114,7 @@
 #insert-view.is-returning .insert-actions { opacity: 0; pointer-events: none; }
 .is-reading .reader-bar__status span { white-space: nowrap; }
 .is-reading .reader-bar__status { width: clamp(85px, 15vw, 210px); }
-.is-reading .reader-bar__status span { font-size: .66rem; }
+.is-reading .reader-bar__status span { font-size: .75rem; }
 .reading-tools > strong, .leaf-title, .journal header h2 {
   font-family: var(--serif);
   font-size: 1.2rem;
@@ -123,7 +123,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.reading-tools > strong { text-align: center; color: #ffeece; text-shadow: 0 1px 4px #160e0b; }
+.reading-tools > strong {
+  text-align: center;
+  color: #fff1d9;
+  text-shadow: 0 1px 4px #160e0b;
+  background: radial-gradient(ellipse, #071a16ab, transparent 72%);
+  padding-block: 9px;
+}
 .reading-menu, .reading-home {
   pointer-events: auto;
   border-radius: 40px;
@@ -132,9 +138,8 @@
   align-items: center;
   gap: 2px;
   justify-self: end;
-  background: color-mix(in srgb, var(--paper-pale) 91%, transparent);
+  background: var(--paper-pale);
   box-shadow: 0 4px 20px #23190f14, inset 0 0 0 1px var(--hairline);
-  backdrop-filter: blur(12px);
 }
 .reading-home { justify-self: start; padding-right: 8px; }
 #reader-home { gap: 8px; padding-inline: 10px; height: 40px; }
@@ -194,7 +199,7 @@
 }
 #reader-type:hover, .journal-action.primary:not(:disabled):hover, .read-tool.has-selection:hover { background: #1d574c; }
 .read-tool:not(:disabled):active, .journal-action:not(:disabled):active { transform: scale(.93); }
-#reader-home:hover { background-color: var(--paper-pale); }
+#reader-home:hover { background-color: var(--wash); }
 :is(#reader-mark, #leaf-mark)[aria-pressed="true"] svg { fill: #b3492d; stroke: #a63b24; }
 #leaf-night[aria-pressed="true"] svg { fill: currentColor; }
 
@@ -206,6 +211,8 @@
   --foil: #895527;
   --line: #76533043;
   --mark: #f6d58e;
+  --accent: var(--foil);
+  --ink-soft: var(--quiet);
   color-scheme: light;
   width: min(94vw, 960px);
   max-height: none;
@@ -219,7 +226,7 @@
   --quiet: #c5b9a2;
   --foil: #e5bb81;
   --line: #dcc59940;
-  --mark: #815618;
+  --mark: #744912;
   color-scheme: dark;
 }
 .reading-sheet[open] {
@@ -333,7 +340,8 @@ p + .folio-glyph { margin-top: 2em; }
   object-fit: contain;
 }
 .is-midnight .folio-glyph { filter: brightness(2.1) saturate(.75); }
-.is-midnight #leaf-mark[aria-pressed="true"] svg { stroke: var(--foil); fill: var(--foil); }
+.is-midnight #leaf-mark[aria-pressed="true"] svg,
+[data-tone="dark"] #reader-mark[aria-pressed="true"] svg { stroke: #ffb589; fill: #ffb589; }
 .is-midnight .has-selection { color: #182722; background: #efcc8c; border-radius: 999px; }
 .folio-lines { text-align: left; }
 .folio-lines p { min-height: 1em; margin-bottom: .9em; }

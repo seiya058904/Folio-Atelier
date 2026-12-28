@@ -76,15 +76,17 @@ export function textArea({ label, value = "", placeholder = "", tall = false, on
 export function slider({ label, value, min, max, step = 0.01, detent = null, format = (v) => v, onInput }) {
   const id = nextId("range");
   const labelId = `${id}-label`;
-  const output = h("span", { class: "field__value", text: format(value) });
+  // Keep both text nodes alive. Replacing children on every pointer sample
+  // invalidates ancestor :has() selectors across the whole panel.
+  const output = document.createTextNode(format(value));
   const control = createSlider({ id, labelledBy: labelId, value, min, max, step, detent, format, onInput: (next) => {
-    output.textContent = format(next);
+    output.data = format(next);
     onInput(next);
   } });
   return h("div", { class: "field" },
     h("div", { class: "field__head" },
       h("span", { class: "field__label", id: labelId, text: t(label) }),
-      output
+      h("span", { class: "field__value" }, output)
     ),
     control
   );
@@ -99,7 +101,8 @@ export function slider({ label, value, min, max, step = 0.01, detent = null, for
  */
 export function createSlider({ id, labelledBy, label = "", value, min, max, step = 0.01, detent = null, format = (v) => v, onInput, className = "" }) {
   const thumb = h("span", { class: "slider__thumb" });
-  const bubble = h("span", { class: "slider__bubble", "aria-hidden": "true" });
+  const bubbleText = document.createTextNode("");
+  const bubble = h("span", { class: "slider__bubble", "aria-hidden": "true" }, bubbleText);
   const fill = h("span", { class: "slider__fill" });
   const hasDetent = typeof detent === "number" && detent >= min && detent <= max && max > min;
   const detentTick = hasDetent
@@ -128,9 +131,10 @@ export function createSlider({ id, labelledBy, label = "", value, min, max, step
     const ratio = max > min ? (current - min) / (max - min) : 0;
     root.style.setProperty("--ratio", String(ratio));
     root.setAttribute("aria-valuenow", String(current));
-    root.setAttribute("aria-valuetext", String(format(current)));
+    const formatted = String(format(current));
+    root.setAttribute("aria-valuetext", formatted);
     if (hasDetent) root.classList.toggle("is-detent", Math.abs(current - detentValue) <= step * 0.5);
-    bubble.textContent = format(current);
+    bubbleText.data = formatted;
   }
 
   function set(next, { magnetic = false, silent = false } = {}) {
@@ -150,41 +154,48 @@ export function createSlider({ id, labelledBy, label = "", value, min, max, step
   show();
 
   root.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || !event.isPrimary) return;
     event.preventDefault();
     root.focus({ preventScroll: true, focusVisible: false });
     root.setPointerCapture(event.pointerId);
     const box = root.getBoundingClientRect();
-    const onThumb = Math.abs(event.clientX - thumb.getBoundingClientRect().left - thumb.offsetWidth / 2) < 14;
+    // CSS places the centre of the thumb half a diameter inside each end.
+    const radius = thumb.offsetWidth / 2;
+    const travel = Math.max(1, box.width - 2 * radius);
+    const onThumb = Math.abs(event.clientX - thumb.getBoundingClientRect().left - radius) < 14;
     // A press on the track: the thumb springs to it (the CSS eases --ratio).
     if (!onThumb) {
       root.classList.add("is-jumping");
-      set(min + ((event.clientX - box.left) / box.width) * (max - min), { magnetic: true });
+      set(min + ((event.clientX - box.left - radius) / travel) * (max - min), { magnetic: true });
       setTimeout(() => root.classList.remove("is-jumping"), 260);
     }
     root.classList.add("is-held");
     let lastX = event.clientX;
     let exact = current;
     const move = (moveEvent) => {
+      if (moveEvent.pointerId !== event.pointerId) return;
       root.classList.remove("is-jumping");
       // Further from the track, finer: full speed, a half, a quarter.
       const away = Math.abs(moveEvent.clientY - (box.top + box.height / 2));
       const rate = away > 120 ? 0.25 : away > 60 ? 0.5 : 1;
-      root.dataset.rate = String(rate);
-      exact = Math.min(max, Math.max(min, exact + ((moveEvent.clientX - lastX) / box.width) * (max - min) * rate));
+      if (root.dataset.rate !== String(rate)) root.dataset.rate = String(rate);
+      exact = Math.min(max, Math.max(min, exact + ((moveEvent.clientX - lastX) / travel) * (max - min) * rate));
       lastX = moveEvent.clientX;
       set(exact, { magnetic: true });
     };
-    const end = () => {
+    const end = (endEvent) => {
+      if (endEvent.pointerId !== event.pointerId) return;
       root.classList.remove("is-held");
       delete root.dataset.rate;
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerup", end);
       root.removeEventListener("pointercancel", end);
+      root.removeEventListener("lostpointercapture", end);
     };
     root.addEventListener("pointermove", move);
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
+    root.addEventListener("lostpointercapture", end);
   });
 
   root.addEventListener("keydown", (event) => {
@@ -525,12 +536,12 @@ export function toggle({ label, value, onChange }) {
   let drag = null;
   let swallowClick = false;
   input.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    drag = { x: event.clientX, startOn: input.checked, pos: input.checked ? TRAVEL : 0, moved: false };
+    if (event.button !== 0 || !event.isPrimary) return;
+    drag = { id: event.pointerId, x: event.clientX, startOn: input.checked, pos: input.checked ? TRAVEL : 0, moved: false };
     input.setPointerCapture?.(event.pointerId);
   });
   input.addEventListener("pointermove", (event) => {
-    if (!drag) return;
+    if (event.pointerId !== drag?.id) return;
     const dx = event.clientX - drag.x;
     if (!drag.moved && Math.abs(dx) > 3) {
       drag.moved = true;
@@ -542,8 +553,8 @@ export function toggle({ label, value, onChange }) {
     input.style.setProperty("--switch-x", `${drag.pos.toFixed(1)}px`);
     input.classList.toggle("is-drag-on", drag.pos >= TRAVEL * 0.5);
   });
-  const finishDrag = (commit) => {
-    if (!drag) return;
+  const finishDrag = (event) => {
+    if (event.pointerId !== drag?.id) return;
     const state = drag;
     drag = null;
     input.classList.remove("is-dragging", "is-drag-on");
@@ -551,7 +562,7 @@ export function toggle({ label, value, onChange }) {
     if (!state.moved) return;
     swallowClick = true;
     setTimeout(() => { swallowClick = false; }, 0);
-    if (!commit) return;
+    if (event.type !== "pointerup") return;
     const want = state.pos >= TRAVEL * 0.5;
     if (want !== input.checked) {
       input.checked = want;
@@ -559,8 +570,9 @@ export function toggle({ label, value, onChange }) {
       onChange(want);
     }
   };
-  input.addEventListener("pointerup", () => finishDrag(true));
-  input.addEventListener("pointercancel", () => finishDrag(false));
+  input.addEventListener("pointerup", finishDrag);
+  input.addEventListener("pointercancel", finishDrag);
+  input.addEventListener("lostpointercapture", finishDrag);
   input.addEventListener("click", (event) => {
     if (swallowClick) {
       swallowClick = false;
@@ -733,12 +745,13 @@ export function openColourPicker(anchor, value, onInput) {
 
   function drag(surface, apply) {
     surface.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || !event.isPrimary) return;
       event.preventDefault();
       surface.focus({ preventScroll: true, focusVisible: false });
       surface.setPointerCapture(event.pointerId);
       surface.classList.add("is-dragging");
       const move = (moveEvent) => {
+        if (moveEvent.pointerId !== event.pointerId) return;
         const box = surface.getBoundingClientRect();
         apply(
           Math.min(1, Math.max(0, (moveEvent.clientX - box.left) / box.width)),
@@ -746,15 +759,18 @@ export function openColourPicker(anchor, value, onInput) {
         );
         show();
       };
-      const end = () => {
+      const end = (endEvent) => {
+        if (endEvent.pointerId !== event.pointerId) return;
         surface.classList.remove("is-dragging");
         surface.removeEventListener("pointermove", move);
         surface.removeEventListener("pointerup", end);
         surface.removeEventListener("pointercancel", end);
+        surface.removeEventListener("lostpointercapture", end);
       };
       surface.addEventListener("pointermove", move);
       surface.addEventListener("pointerup", end);
       surface.addEventListener("pointercancel", end);
+      surface.addEventListener("lostpointercapture", end);
       move(event);
     });
   }

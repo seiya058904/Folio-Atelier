@@ -122,6 +122,34 @@ def preview(page, out, touch):
     assert page.evaluate("__folio.store.books.length") == 0
 
 
+def check_studio_ink(page):
+    # This binding has a dark wall and light paper. Test the actual CSS
+    # (including color-mix), not just the palette supplied by the engine.
+    room = page.evaluate(ENGINE + ".room")
+    page.evaluate(ENGINE + '.setRoom({light:"morning", follow:true})')
+    page.wait_for_selector('html[data-tone="dark"]')
+    ratios = page.evaluate("""() => {
+      const ctx = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
+      const light = css => {
+        ctx.fillStyle = css;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r,g,b] = [...ctx.getImageData(0, 0, 1, 1).data].map(n => n / 255)
+          .map(v => v < .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+        return .05 + .2126*r + .7152*g + .0722*b;
+      };
+      const contrast = (selector, paper) => {
+        const ink = light(getComputedStyle(document.querySelector(selector)).color);
+        const bg = light(getComputedStyle(document.querySelector(paper)).backgroundColor);
+        return Math.max(ink / bg, bg / ink);
+      };
+      return [contrast(".studio .field__input", ".studio .field__input"),
+        contrast(".studio .group__hint", "#studio"), contrast("#tab-pages", "#studio")];
+    }""")
+    assert min(ratios) >= 4.5, ratios
+    page.evaluate("room => __folio.engine.setRoom(room)", room)
+    page.wait_for_function("!document.documentElement.classList.contains('changing-tone')")
+
+
 def make_book(page, out, touch):
     # Go through the same two dialogs as a reader. No book should be written
     # until both the chapter proof and the binding have been accepted.
@@ -131,6 +159,7 @@ def make_book(page, out, touch):
     page.click(".proof-nav button:last-child")
     assert PASSAGE in page.text_content(".proof-leaf")
     page.click("#ms-accept")
+    page.wait_for_selector("#new-book-dialog[open]")
     assert page.input_value("#new-book-name") == "Rain"
     assert page.evaluate("__folio.store.books.length") == 0
     page.fill("#new-book-author", "Yun Lin")
@@ -139,6 +168,7 @@ def make_book(page, out, touch):
     submit.tap() if touch else submit.click()
     page.wait_for_function(ENGINE + '.mode === "detail"')
     assert page.evaluate(BOOK + ".pages.map(p => p.type)") == ["title", "contents", "chapter", "chapter", "colophon"]
+    check_studio_ink(page)
     typesetting(page)
 
     # A foil change also changes the printer's colophon, even while closed.
@@ -150,8 +180,33 @@ def make_book(page, out, touch):
     }""")
     page.keyboard.press("Control+z")
     page.wait_for_function(BOOK + '.foil.preset !== "silver"')
+    if touch:
+        page.tap("#studio-grabber")
+        page.wait_for_selector('#studio-grabber[aria-expanded="true"]')
+        page.wait_for_selector("#reader-bar", state="hidden")
+        page.tap("#studio-grabber")
+        page.wait_for_selector("#reader-bar")
+    else:
+        # A preset must settle in exactly the same place after an orbit.
+        page.click('[data-view="front"]')
+        page.wait_for_timeout(1250)
+        camera = ENGINE + ".debug.camera"
+        front = page.evaluate(camera + ".position.toArray()")
+        page.mouse.move(110, 472)
+        page.mouse.down()
+        page.mouse.move(252, 472, steps=4)
+        page.mouse.up()
+        assert page.evaluate(camera + ".position.toArray()") != front
+        page.keyboard.press("1")
+        page.wait_for_timeout(1300)
+        assert all(abs(a - b) < 0.001 for a, b in zip(front, page.evaluate(camera + ".position.toArray()")))
     page.click("#tab-pages")
+    rows = page.query_selector(".page-list")
+    page.locator(".page-item__main").nth(3).click()
+    assert "Kingfisher" in page.input_value(".page-editor textarea")
     page.locator(".page-item__main").nth(2).click()
+    assert rows.evaluate("list => list.isConnected && list.querySelectorAll('[aria-current=true]').length === 1")
+    assert "reeds" in page.input_value(".page-editor textarea")
     page.click(".open-writer")
     area = page.locator("#writer textarea")
     area.press("Control+End")
