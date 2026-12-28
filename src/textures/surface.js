@@ -411,8 +411,8 @@ export const MATERIAL_LOOK = {
   },
   lacquer: {
     repeat: [1.2, 1.8], normal: 0.11, slope: 1.0, roughBase: 0.14, roughRange: 0.08,
-    roughness: 0.22, metalness: 0.04, sheen: 0.08, sheenRoughness: 0.4, sheenFromFoil: false,
-    clearcoat: 0.92, clearcoatRoughness: 0.12, thread: "none"
+    roughness: 0.26, metalness: 0.015, sheen: 0.08, sheenRoughness: 0.4, sheenFromFoil: false,
+    clearcoat: 0.48, clearcoatRoughness: 0.15, specular: 0.55, thread: "none"
   },
   tweed: {
     repeat: [4.2, 6.3], normal: 0.92, slope: 1.85, roughBase: 0.88, roughRange: 0.12,
@@ -1124,7 +1124,7 @@ export function getCornerBumpTexture(style = "plain") {
   const size = 256;
   const canvas = makeCanvas(size, size);
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#b8b8b8";
+  ctx.fillStyle = "#dddddd";
   ctx.fillRect(0, 0, size, size);
   // Subtle hammered/brushed metallic grain
   const random = seededRandom(hashSeed(`corner-${key}`));
@@ -1139,70 +1139,75 @@ export function getCornerBumpTexture(style = "plain") {
     ctx.lineTo(x + 14 + random() * 18, y + (random() - 0.5) * 6);
     ctx.stroke();
   }
-  // Raised rim along hypotenuse and edges
-  ctx.strokeStyle = "#ebebeb";
-  ctx.lineWidth = 7;
-  ctx.beginPath();
-  ctx.moveTo(6, 6);
-  ctx.lineTo(size - 6, 6);
-  ctx.lineTo(6, size - 6);
-  ctx.closePath();
-  ctx.stroke();
-
-  if (key !== "plain") {
-    // Deep engraved double fillets + decorative filigree + domed rivet
-    ctx.strokeStyle = "#2c2c2c";
-    ctx.lineWidth = 5;
-    [0.54, 0.68].forEach((t) => {
-      ctx.beginPath();
-      ctx.moveTo(size * t, 14);
-      ctx.lineTo(14, size * t);
-      ctx.stroke();
-    });
-    // Ornamental scroll dots between fillets
-    ctx.fillStyle = "#f2f2f2";
-    for (let s = 0.14; s <= 0.86; s += 0.12) {
-      const px = size * 0.61 * s;
-      const py = size * 0.61 * (1 - s);
-      ctx.beginPath();
-      ctx.arc(px + 6, py + 6, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Engraved recessed ring + raised rivet head near the corner apex
-    const rx = size * 0.22;
-    const ry = size * 0.22;
-    ctx.fillStyle = "#262626";
+  // The same linear values drive the bump and the darkening of the cuts.
+  ctx.scale(size, size);
+  ctx.lineCap = "round";
+  const cut = (path, width, tint = "#3e3e3e") => {
     ctx.beginPath();
-    ctx.arc(rx, ry, 16, 0, Math.PI * 2);
-    ctx.fill();
-    const rivet = ctx.createRadialGradient(rx - 3, ry - 3, 2, rx, ry, 11);
-    rivet.addColorStop(0, "#ffffff");
-    rivet.addColorStop(1, "#7a7a7a");
-    ctx.fillStyle = rivet;
+    path();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = width + 0.028;
+    ctx.stroke();
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
+  const ring = (radius) => () => ctx.arc(0.23, 0.23, radius, 0, Math.PI * 2);
+  const inset = (sum) => () => {
+    ctx.moveTo(0.06, sum - 0.06);
+    ctx.lineTo(sum - 0.06, 0.06);
+  };
+  const dot = (x, y, radius, tint) => {
     ctx.beginPath();
-    ctx.arc(rx, ry, 11, 0, Math.PI * 2);
+    ctx.fillStyle = tint;
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
+  };
+  cut(() => {
+    ctx.moveTo(0.89, 0.049);
+    ctx.lineTo(0.22, 0.049);
+    ctx.quadraticCurveTo(0.049, 0.049, 0.049, 0.22);
+    ctx.lineTo(0.049, 0.89);
+  }, 0.016, "#777777");
+  cut(ring(0.068), 0.03);
+  if (key === "plain") {
+    cut(inset(0.898), 0.018, "#8e8e8e");
+  } else {
+    cut(ring(0.12), 0.02);
     if (key === "filigree") {
-      // Baroque filigree scroll-work & corner botanical curls
-      ctx.strokeStyle = "#f4f4f4";
-      ctx.lineWidth = 4.2;
-      ctx.beginPath();
-      ctx.moveTo(size * 0.14, size * 0.44);
-      ctx.bezierCurveTo(size * 0.24, size * 0.28, size * 0.28, size * 0.24, size * 0.44, size * 0.14);
-      ctx.stroke();
-      ctx.strokeStyle = "#222222";
-      ctx.lineWidth = 2.6;
-      [0.34, 0.44].forEach((k) => {
-        ctx.beginPath();
-        ctx.arc(size * k, size * 0.13, 12, 0.2, Math.PI * 1.45);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(size * 0.13, size * k, 12, Math.PI * 0.7, Math.PI * 1.95);
-        ctx.stroke();
-      });
+      cut(inset(0.836), 0.026);
+      cut(() => {
+        ctx.moveTo(0.082, 0.51);
+        ctx.quadraticCurveTo(0.1, 0.098, 0.51, 0.082);
+      }, 0.016);
+      cut(() => {
+        ctx.moveTo(0.11, 0.31);
+        ctx.quadraticCurveTo(0.526, 0.529, 0.31, 0.11);
+      }, 0.026);
+    } else if (key === "scalloped") {
+      for (let i = 0; i <= 4; i += 1) {
+        const offset = 0.09 + 0.158 * i;
+        cut(() => ctx.arc(offset, 0.812 - offset, 0.113, Math.PI * 0.75, Math.PI * 1.75), 0.031);
+        dot(offset - 0.028, 0.784 - offset, 0.026, "#606060");
+      }
+    } else {
+      cut(inset(0.715), 0.031);
+      cut(inset(0.914), 0.027);
+      for (let i = 0; i <= 8; i += 1) {
+        const x = 0.083 + 0.081 * i;
+        dot(x, 0.815 - x, 0.034, "#484848");
+        dot(x - 0.006, 0.809 - x, 0.015, "#ffffff");
+      }
+      for (const [x, y] of [[0.12, 0.447], [0.447, 0.12]]) {
+        dot(x, y, 0.05, "#484848");
+        dot(x, y, 0.028, "#ffffff");
+      }
     }
   }
   const texture = configureCanvasTexture(new THREE.CanvasTexture(canvas), { color: false, anisotropy: 8 });
+  // Corner UVs measure distances from the physical apex in both axes.
+  // Canvas row 0 is the outer edge of the fitting on all four boards.
+  texture.flipY = false;
   cornerBumpCache.set(key, texture);
   return texture;
 }
@@ -1235,8 +1240,7 @@ export function createWoodMicroMaps(image, repeatX, repeatY, rotation = 0) {
   const wrap = (canvas, name) => {
     const tex = configureCanvasTexture(new THREE.CanvasTexture(canvas), { color: false, anisotropy: 8 });
     tex.name = name;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = tex.wrapT = THREE.MirroredRepeatWrapping;
     tex.repeat.set(repeatX, repeatY);
     tex.center.set(0.5, 0.5);
     tex.rotation = rotation;
@@ -1248,32 +1252,117 @@ export function createWoodMicroMaps(image, repeatX, repeatY, rotation = 0) {
   };
 }
 
+/** A folded insert sleeve. Creases follow the cut edge and the actual notch. */
+let pocketTexture;
+export function getPocketTexture() {
+  if (pocketTexture) return pocketTexture;
+  const canvas = makeCanvas(800, 498);
+  const ctx = canvas.getContext("2d");
+  const folds = ctx.createLinearGradient(0, 0, 0, 498);
+  for (const [p, colour] of [[0, "#e1ded8"], [.012, "#ffffff"], [.04, "#fdfaf5"], [.62, "#ede9e6"],
+    [.92, "#e2ddd7"], [.956, "#d9d5cf"], [.961, "#fffaf5"], [1, "#ccc7c0"]]) folds.addColorStop(p, colour);
+  ctx.fillStyle = folds;
+  ctx.fillRect(0, 0, 800, 498);
+  for (const sign of [1, -1]) {
+    ctx.save();
+    if (sign < 0) { ctx.translate(800, 0); ctx.scale(-1, 1); }
+    const crease = ctx.createLinearGradient(0, 0, 38, 0);
+    crease.addColorStop(0, "#33231530");
+    crease.addColorStop(.42, "#524b3615");
+    crease.addColorStop(.51, "#37231366");
+    crease.addColorStop(.55, "#ffffff99");
+    crease.addColorStop(1, "#edddbb00");
+    ctx.fillStyle = crease;
+    ctx.fillRect(0, 0, 38, 498);
+    ctx.restore();
+  }
+  for (const depth of [8, 17, 20]) {
+    ctx.beginPath();
+    ctx.moveTo(20, depth);
+    ctx.lineTo(312 - depth / 2, depth);
+    ctx.quadraticCurveTo(351, depth + 51, 400, depth + 51);
+    ctx.quadraticCurveTo(449, depth + 51, 488 + depth / 2, depth);
+    ctx.lineTo(780, depth);
+    ctx.lineWidth = depth === 8 ? 2.2 : .85;
+    ctx.strokeStyle = "#76562890";
+    ctx.stroke();
+  }
+  ctx.save();
+  ctx.translate(400, 265);
+  ctx.strokeStyle = "#58422594";
+  ctx.lineWidth = 1.2;
+  for (let i = 0; i < 32; i++) {
+    ctx.rotate(Math.PI / 16);
+    ctx.beginPath();
+    ctx.ellipse(0, -35, 7, i % 4 === 0 ? 38 : 24, 0, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 2; i++) {
+    ctx.rotate(Math.PI);
+    ctx.fillStyle = "#6c452764";
+    ctx.fillRect(105, -1, 140, 2);
+    ctx.beginPath();
+    ctx.ellipse(95, 0, 4, 4, 0, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.restore();
+  pocketTexture = configureCanvasTexture(new THREE.CanvasTexture(canvas), { color: true, anisotropy: 4 });
+  pocketTexture.name = "folded-paper";
+  return pocketTexture;
+}
+
 /* ---------- contact shadow ---------- */
 
 let contactShadowTexture = null;
+let bookShadow = null;
+
+/** A rectangular umbra under the boards and an increasingly diffuse fringe.
+ * The desk objects and rail still use the oval footprint below. */
+export function getBookShadowTexture() {
+  if (bookShadow) return bookShadow;
+  const canvas = makeCanvas(384, 160);
+  const ctx = canvas.getContext("2d");
+  const image = ctx.createImageData(canvas.width, canvas.height);
+  for (let y = 0, i = 0; y < canvas.height; y++) {
+    const dy = Math.max(0, Math.abs(y - 79.5) - 24);
+    for (let x = 0; x < canvas.width; x++) {
+      const dx = Math.max(0, Math.abs(x - 191.5) - 131);
+      const radius = dx * dx + dy * dy;
+      image.data[i++] = 255;
+      image.data[i++] = 255;
+      image.data[i++] = 255;
+      image.data[i++] = 255 * (.66 * Math.exp(-radius / 128) + .34 * Math.exp(-radius / 925));
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  bookShadow = configureCanvasTexture(new THREE.CanvasTexture(canvas), { color: false, anisotropy: 8 });
+  bookShadow.name = "binding-contact";
+  return bookShadow;
+}
 
 export function getContactShadowTexture() {
   if (contactShadowTexture) return contactShadowTexture;
   const canvas = makeCanvas(512, 128);
   const ctx = canvas.getContext("2d");
   // Two-layer contact shadow: tight dark ambient occlusion core + wide soft penumbra.
-  const penumbra = ctx.createRadialGradient(256, 64, 8, 256, 64, 252);
+  ctx.translate(256, 64);
+  ctx.scale(1, 0.25);
+  const penumbra = ctx.createRadialGradient(0, 0, 8, 0, 0, 252);
   penumbra.addColorStop(0, "rgba(255,255,255,0.85)");
   penumbra.addColorStop(0.32, "rgba(255,255,255,0.52)");
   penumbra.addColorStop(0.68, "rgba(255,255,255,0.14)");
   penumbra.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = penumbra;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(-256, -256, 512, 512);
 
   ctx.save();
-  ctx.translate(256, 64);
-  ctx.scale(1, 0.42);
+  ctx.scale(1, 0.7);
   const core = ctx.createRadialGradient(0, 0, 6, 0, 0, 210);
   core.addColorStop(0, "rgba(255,255,255,0.75)");
   core.addColorStop(0.65, "rgba(255,255,255,0.3)");
   core.addColorStop(1, "rgba(255,255,255,0)");
   ctx.fillStyle = core;
-  ctx.fillRect(-256, -128, 512, 256);
+  ctx.fillRect(-256, -256, 512, 512);
   ctx.restore();
 
   contactShadowTexture = configureCanvasTexture(new THREE.CanvasTexture(canvas), {

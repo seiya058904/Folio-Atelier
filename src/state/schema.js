@@ -2,13 +2,20 @@
 // Everything the 3D rig and the page painters need is derived from this.
 
 import { deepClone, derivePalette, hashSeed, luminance, mixHex, uid } from "../util.js";
-import { FOILS, LAYOUTS, MATERIALS, getFoil, getPreset } from "../data/presets.js";
+import { EDGE_PAINTINGS, FOILS, LAYOUTS, MATERIALS, getFoil, getPreset } from "../data/presets.js";
 import { getLang, t } from "../i18n.js";
+import { artworkFrame, coverArtwork } from "./artwork.js";
 
 export const SCHEMA_VERSION = 2;
 
 /** Standard trim: one shared hardcover format for every book. */
 export const BOOK_FORMAT = Object.freeze({ width: 1.06, height: 1.59, depth: 0.27 });
+export const BOOK_BLOCK = Object.freeze({
+  ...BOOK_FORMAT,
+  pageWidth: BOOK_FORMAT.width - 0.074,
+  pageHeight: BOOK_FORMAT.height - 0.068,
+  pageDepth: BOOK_FORMAT.depth - 0.026
+});
 
 // Trim sizes keep the 2 : 3 board (every cover painter is laid out on it) and
 // scale the whole book; `bulk` makes the block thinner or thicker.
@@ -47,7 +54,7 @@ export function defaultStructure(color = "#1d1813") {
     // Board corners at the fore-edge: square, or rounded like a notebook.
     corners: "square",
     clasp: { show: false, metal: "brass", style: "single" },
-    pocket: { show: false, card: true },
+    pocket: { show: false, card: true, owner: "", note: "", edition: "", stock: "ivory" },
     slipcase: { show: false, color: mixHex(color, "#111111", 0.35), label: true }
   };
 }
@@ -151,13 +158,13 @@ export function isStarterPage(page) {
   return Object.values(WORDS).some((w) => (
     (page.type === "chapter" && page.title === w.firstChapter && page.text === w.opening)
     || (page.type === "chapter" && page.title === w.secondChapter && !page.text)
-    || (page.type === "quote" && page.text === w.firstQuote)
+    || (page.type === "quote" && page.text === w.firstQuote && !page.attribution)
   ));
 }
 
 export function createPage(type, fields = {}) {
-  const make = PAGE_DEFAULTS[type] || PAGE_DEFAULTS.blank;
-  return { id: uid("pg"), type: PAGE_DEFAULTS[type] ? type : "blank", ...make(), ...fields };
+  const kind = typeof type === "string" && Object.hasOwn(PAGE_DEFAULTS, type) ? type : "blank";
+  return { id: uid("pg"), ...PAGE_DEFAULTS[kind](), ...fields, type: kind };
 }
 
 export function defaultPages() {
@@ -174,6 +181,22 @@ export function defaultPages() {
     createPage("chapter", { title: w.secondChapter, text: "" }),
     createPage("colophon")
   ];
+}
+
+// A newly bound manuscript needs no fictional dedication or sample copy.
+// In an existing volume only unchanged examples may give up their places.
+export function insertManuscript(book, sections, { fresh = false } = {}) {
+  const pages = sections.map(({ kind, title, text }) => kind === "body"
+    ? createPage("body", { heading: "", text }) : createPage(kind, { title, text }));
+  if (!pages.length) return null;
+  if (fresh) {
+    book.pages = [createPage("title"), createPage("contents"), ...pages, createPage("colophon")];
+  } else {
+    const start = book.pages.findIndex(isStarterPage);
+    const at = start >= 0 ? start : book.pages.length - Number(book.pages.at(-1)?.type === "colophon");
+    book.pages = [...book.pages.slice(0, at), ...pages, ...book.pages.slice(at).filter((page) => !isStarterPage(page))];
+  }
+  return (pages.find((page) => page.type === "chapter") || pages[0]).id;
 }
 
 // The second foil, for elements stamped in it (`leaf: "second"` on an
@@ -295,6 +318,10 @@ function buildSpine(preset, color) {
   };
 }
 
+function publisherMark(preset) {
+  return { style: "none", code: "978-0-486-28473-6", price: "", ...preset.back?.badge };
+}
+
 function buildBack(preset, color) {
   const ink = contrastInk(color);
   const spec = preset.back || {};
@@ -332,7 +359,7 @@ function buildBack(preset, color) {
   }
   return {
     border: { style: "none", inset: 0.055, finish: "foil", color: ink, ...(spec.border || {}) },
-    badge: { style: "none", code: "978-0-486-28473-6", price: "", ...(spec.badge || {}) },
+    badge: publisherMark(preset),
     motif: {
       key: preset.blank ? "none" : "rings", x: 0.71, y: 0.325, scale: 1, accent: "same", angle: 0,
       finish: "foil", color: ink, opacity: 0.9,
@@ -340,6 +367,14 @@ function buildBack(preset, color) {
     },
     texts
   };
+}
+
+function edgePainting(edge) {
+  const image = typeof edge?.image === "string" && edge.image || null;
+  const art = edge?.painting;
+  const painting = (art === "custom" && image) || EDGE_PAINTINGS.some(({ id }) => id === art) ? art : "none";
+  const crop = Number.isFinite(edge?.crop) ? Math.max(0, Math.min(1, edge.crop)) : 0.5;
+  return { painting, image, crop };
 }
 
 function buildDetails(preset, color, foil) {
@@ -352,7 +387,7 @@ function buildDetails(preset, color, foil) {
     ? { style: det.corners }
     : det.corners || { style: preset.corners || "none" };
   return {
-    edge: edge ? { ...edge } : { style: "plain", color: "#c6532f" },
+    edge: { style: "plain", color: "#c6532f", ...edge, ...edgePainting(edge) },
     endpaper: { color: mixHex(color, "#efe6d4", 0.72), pattern: "grid", ...endpaper },
     ribbon: {
       show: true, color: mixHex(foil.color, color, 0.28), double: false, second: mixHex(foil.color, "#f3ece0", 0.4),
@@ -428,21 +463,94 @@ function buildInterior(preset = null, existingLabels = null) {
   return base;
 }
 
+// Find a free horizontal strip for an added line. Work in the painter's
+// 768 × 1152 coordinates, estimating display wraps without loading fonts.
+// Only new, untouched lines participate. Never reflow a saved book on load.
+export function placeNewLines(book, face) {
+  const { texts, border, motif, image, seal, badge } = book[face];
+  const lines = texts.filter((line) => line.autoPlace === true && line.show && /^extra-/.test(line.id));
+  if (!lines.length) return;
+  const margin = border?.style === "none" ? 0.065 : Math.max(0.085, border?.inset || 0);
+  // Same 0.5% steps as the placement sliders. Accumulate clearance once
+  // per object so a press with many lines costs only linear work.
+  const clearance = new Float64Array(161).fill(Infinity);
+  const at = (index) => (index + 20) / 200;
+  function occupy(top, bottom) {
+    if (!Number.isFinite(top + bottom)) return;
+    for (let i = 0; i < clearance.length; i++) {
+      const y = at(i);
+      clearance[i] = Math.min(clearance[i], Math.max(top - y, y - bottom));
+    }
+  }
+  function reserve(line) {
+    const words = layerText(book, line).trim();
+    if (!words || !line.show) return;
+    const em = (line.size || 22) / 1152;
+    let width = 0;
+    for (const ch of words) width += (ch.charCodeAt(0) < 256 ? 0.59 : 1) + (line.tracking || 0);
+    const measure = line.width || 0.8;
+    if (line.vertical) {
+      const half = Math.min(measure, em * width) / 2;
+      occupy(line.y - half, line.y + half);
+    } else {
+      const rows = Math.min(line.maxLines || 3, Math.max(1, Math.ceil(width * em * 1.5 / measure)));
+      const extra = (rows - 1) * em * (line.lineHeight || 1.05);
+      const top = line.y - em / 2 - (line.anchor === "bottom" ? extra : line.anchor === "top" ? 0 : extra / 2);
+      occupy(top, top + em + extra);
+    }
+  }
+  occupy(0, margin);
+  occupy(1 - margin, 1);
+  for (const line of texts) if (!line.autoPlace) reserve(line);
+  if (motif?.key && motif.key !== "none" && !image?.hideMotif) {
+    const half = (motif.scale || 1) * 0.147;
+    occupy(motif.y - half, motif.y + half);
+  }
+  if (image?.id && image.mode !== "full") {
+    const half = artworkFrame(image).height / 2;
+    occupy(image.y - half, image.y + half);
+  }
+  if (seal?.show) occupy(seal.y - 0.08, seal.y + 0.08);
+  if (badge?.style === "isbn") occupy(0.735, 0.853);
+  else if (badge?.style === "edition" || badge?.style === "exlibris") {
+    const blurb = texts.find((line) => line.id === "back-blurb");
+    const centre = blurb?.show && layerText(book, blurb).trim() ? 0.53 : 0.59;
+    occupy(centre - 0.044, centre + 0.044);
+  }
+  for (const line of lines) {
+    line.y = at(clearance.indexOf(Math.max(...clearance)));
+    reserve(line);
+  }
+}
+
+// The new setting supplies the type and position. Lines added by hand have
+// no corresponding slot, so carry their placement and styling as well.
+function keepLettering(existing, next) {
+  if (!existing?.texts?.length) return next;
+  const slots = new Map(next.texts.map((layer) => [layer.id, layer]));
+  for (const previous of existing.texts) {
+    const layer = slots.get(previous.id);
+    if (!layer) {
+      if (typeof previous.id === "string" && previous.id.startsWith("extra-")) next.texts.push({ ...previous });
+      continue;
+    }
+    if (previous.source === "custom" || layer.source === "custom") {
+      layer.source = previous.source;
+      layer.text = previous.text;
+    } else if (previous.text) {
+      layer.text = previous.text; // a draft set aside when linking the shared title
+    }
+  }
+  return next;
+}
+
 /** Apply a whole-book preset, keeping the words and pages the user wrote. */
 export function applyPreset(book, presetId) {
   const preset = getPreset(presetId);
   const color = preset.material.color;
   const foil = resolveFoil(preset.foil);
-  const keep = (existing, next) => {
-    if (!existing) return next;
-    next.texts.forEach((layer) => {
-      const previous = existing.texts?.find((candidate) => candidate.id === layer.id);
-      if (previous && previous.source === "custom" && layer.source === "custom") {
-        layer.text = previous.text;
-      }
-    });
-    return next;
-  };
+  const badge = book.back?.badge;
+  const original = badge && publisherMark(getPreset(book.preset));
   book.preset = preset.id;
   book.material = {
     kind: preset.material.kind,
@@ -453,13 +561,31 @@ export function applyPreset(book, presetId) {
   book.pattern = buildPattern(preset, color);
   book.foil = foil;
   book.palette = preset.palette ? { ...preset.palette } : null;
-  const image = book.front?.image || null;
-  book.front = keep(book.front, buildFront(preset.layout, preset, color));
-  book.front.image = image;
-  book.spine = keep(book.spine, buildSpine(preset, color));
-  book.back = keep(book.back, buildBack(preset, color));
+  const front = book.front;
+  book.front = keepLettering(front, buildFront(preset.layout, preset, color));
+  book.front.image = front?.image || null;
+  if (front?.seal?.letter) book.front.seal.letter = front.seal.letter;
+  book.spine = keepLettering(book.spine, buildSpine(preset, color));
+  book.back = keepLettering(book.back, buildBack(preset, color));
+  if (badge && (badge.code !== original.code || badge.price !== original.price)) {
+    book.back.badge = { ...badge };
+  }
+  placeNewLines(book, "front");
+  placeNewLines(book, "back");
+  const oldEdge = book.details?.edge;
   book.details = buildDetails(preset, color, foil);
+  // Personal artwork survives a change of binding, just like the cover image.
+  if (oldEdge?.image) {
+    book.details.edge.image = oldEdge.image;
+    book.details.edge.crop = oldEdge.crop;
+    if (oldEdge.painting === "custom") book.details.edge.painting = "custom";
+  }
+  const insert = book.structure?.pocket;
   book.structure = buildStructure(preset, color);
+  if (insert && (insert.owner || insert.note || insert.edition || (insert.stock && insert.stock !== "ivory"))) {
+    // A personal dedication belongs to this copy, including a card set aside.
+    Object.assign(book.structure.pocket, insert);
+  }
   book.stamp = { relief: "deboss", depth: 0.5, ...(preset.stamp || {}) };
   book.wear = { scuff: 0, fade: 0, ...(preset.wear || {}) };
   book.interior = buildInterior(preset, book.interior?.labels);
@@ -475,14 +601,8 @@ export function applyLayout(book, layoutId) {
   next.image = book.front?.image || null;
   if (book.front?.onlay) next.onlay = book.front.onlay;
   if (book.front?.seal) next.seal = book.front.seal;
-  book.front?.texts?.forEach((previous) => {
-    const layer = next.texts.find((candidate) => candidate.id === previous.id);
-    if (layer && previous.source === "custom") {
-      layer.source = "custom";
-      layer.text = previous.text;
-    }
-  });
-  book.front = next;
+  book.front = keepLettering(book.front, next);
+  placeNewLines(book, "front");
   return book;
 }
 
@@ -527,6 +647,7 @@ export function layerText(book, layer) {
   const raw = layer.source && layer.source !== "custom"
     ? book[layer.source] || ""
     : layer.text || "";
+  if (typeof raw !== "string") return "";
   return layer.upper ? raw.toUpperCase() : raw;
 }
 
@@ -574,6 +695,8 @@ export function normalizeBook(value) {
   const base = createBook({ presetId: value.preset || "ultramarine", title: value.title });
   const book = { ...base, ...deepClone(value) };
   book.version = SCHEMA_VERSION;
+  for (const key of ["author", "subtitle", "series"]) if (typeof book[key] !== "string") book[key] = "";
+  for (const key of ["createdAt", "updatedAt", "seed"]) if (!Number.isFinite(book[key])) book[key] = base[key];
   book.id = typeof value.id === "string" && value.id ? value.id : base.id;
   book.material = { ...base.material, ...(value.material || {}) };
   book.foil = { ...base.foil, ...(value.foil || {}) };
@@ -600,6 +723,11 @@ export function normalizeBook(value) {
   if (!CLASP_METALS.some((metal) => metal.id === book.structure.clasp.metal)) book.structure.clasp.metal = "brass";
   if (!["single", "twin"].includes(book.structure.clasp.style)) book.structure.clasp.style = "single";
   if (book.structure.pocket.card === undefined) book.structure.pocket.card = true;
+  const insert = book.structure.pocket;
+  if (!["ivory", "indigo", "rouge"].includes(insert.stock)) insert.stock = "ivory";
+  for (const key of ["owner", "note", "edition"]) {
+    insert[key] = typeof insert[key] === "string" ? insert[key].replace(/[\r\n\t]+/g, " ") : "";
+  }
   if (book.structure.slipcase.label === undefined) book.structure.slipcase.label = true;
   if (!TRIMS.some((trim) => trim.id === book.structure.trim)) book.structure.trim = "standard";
   book.structure.bulk = Math.min(1.6, Math.max(0.55, Number(book.structure.bulk) || 1));
@@ -609,9 +737,11 @@ export function normalizeBook(value) {
   // Books made before these options existed keep the look they had.
   book.interior = { ...base.interior, labels: "en", ...(value.interior || {}) };
   if (book.interior.ink === "navy") book.interior.ink = "blue";
+  book.interior.scale = Math.min(1.35, Math.max(0.8, Number(book.interior.scale) || 1));
+  book.interior.leading = Math.min(1.9, Math.max(1.25, Number(book.interior.leading) || 1.5));
   const stored = value.details || {};
   book.details = {
-    edge: { ...base.details.edge, ...(stored.edge || {}) },
+    edge: { ...base.details.edge, ...(stored.edge || {}), ...edgePainting(stored.edge) },
     endpaper: { ...base.details.endpaper, ...(stored.endpaper || {}) },
     ribbon: { ...base.details.ribbon, ...(stored.ribbon || {}) },
     headband: { ...base.details.headband, ...(stored.headband || {}) },
@@ -628,9 +758,7 @@ export function normalizeBook(value) {
         onlay: { ...base.front.onlay, show: false, ...(stored.onlay || {}) },
         seal: { ...base.front.seal, show: false, ...(stored.seal || {}) },
         // Pictures stored before framing existed show as they did: centred.
-        image: stored.image && typeof stored.image === "object" && stored.image.id
-          ? { mode: "full", opacity: 1, treatment: "none", zoom: 1, focusX: 0.5, focusY: 0.5, ...stored.image }
-          : null
+        image: coverArtwork(stored.image)
       } : {
         badge: { ...base.back.badge, style: "none", ...(stored.badge || {}) }
       }),
@@ -649,13 +777,24 @@ export function normalizeBook(value) {
     ...(value.spine || {}),
     label: { ...base.spine.label, show: false, ...(value.spine?.label || {}) },
     texts: Array.isArray(value.spine?.texts) && value.spine.texts.length
-      ? value.spine.texts.map((layer) => restoreText(layer, base.spine.texts))
+      ? value.spine.texts.map((layer) => restoreText(layer || {}, base.spine.texts))
       : base.spine.texts
   };
+  const pageIds = new Set();
   book.pages = Array.isArray(value.pages)
     ? value.pages
       .filter((page) => page && typeof page === "object")
-      .map((page) => createPage(page.type, { ...page, id: page.id || uid("pg") }))
+      .map((page) => {
+        const item = createPage(page.type, page);
+        if (typeof item.id !== "string" || !item.id || pageIds.has(item.id)) item.id = uid("pg");
+        pageIds.add(item.id);
+        for (const key of ["title", "heading", "text", "owner", "note", "edition", "imprint", "caption",
+          "attribution", "salutation", "signoff", "date"]) {
+          if (key in item && typeof item[key] !== "string") item[key] = "";
+        }
+        if (item.image && typeof item.image !== "string") item.image = null;
+        return item;
+      })
     : base.pages;
   return book;
 }

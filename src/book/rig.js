@@ -3,8 +3,12 @@
 // articulated clasp, sculpted wax seal), foil layers and contact shadow.
 
 import * as THREE from "three";
+import { buildForeEdge } from "./fore-edge.js";
+import { COLUMNS, ROWS } from "./paper.js";
+import { foldedGuard, stackMesh } from "./sections.js";
+import { mergeGeometriesSimple } from "../scene/geometry.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
-import { BOOK_FORMAT, CLASP_METALS, bookPalette, trimScale } from "../state/schema.js";
+import { BOOK_BLOCK, CLASP_METALS, bookPalette, trimScale } from "../state/schema.js";
 import { perf } from "../perf.js";
 import { clamp, mixHex } from "../util.js";
 import {
@@ -20,26 +24,27 @@ import {
   spineBandPositions,
   spineLabelHalf
 } from "../textures/faces.js";
+import { paintBookplate, plateSignature } from "../textures/bookplate.js";
 import { drawMotif, hasMotif } from "../textures/motifs.js";
 import { createPaintTexture, snapshotTarget, snapshotTexture } from "../textures/gl.js";
 import { PAGE_SIZE, pageSignature, paintPage } from "../textures/pages.js";
 import {
   BAKED_EDGES,
   PAPER_STOCKS,
-  getContactShadowTexture,
+  getBookShadowTexture,
   getCornerBumpTexture,
   getHeadbandBumpTexture,
   getHeadbandTexture,
   getMaterialMaps,
   getPageEdgeTextures,
-  getPaperFaceTexture
+  getPaperFaceTexture,
+  getPocketTexture
 } from "../textures/surface.js";
 
 export const PRINTED_LEAVES = 4;
 /** Pointer hit volumes are raycast only, never rendered. */
 export const HIT_LAYER = 1;
-export const FLEXIBLE_PAGE_SEGMENTS = 20;
-export const FLEXIBLE_PAGE_VERTICAL_SEGMENTS = 8;
+export { COLUMNS as FLEXIBLE_PAGE_SEGMENTS, ROWS as FLEXIBLE_PAGE_VERTICAL_SEGMENTS };
 
 const BLANK_LEAVES = 2;
 /** Texture scale used for boards while a control is being dragged. */
@@ -284,7 +289,8 @@ function createSpineGeometry(span, height, bulge, thickness, shell = true, segme
     const slope = (4 * bulge * k) / span;
     const length = Math.hypot(1, slope);
     const sign = !shell || normal.getX(index) < 0 ? 1 : -1;
-    normal.setXYZ(index, (-1 / length) * sign, 0, (-slope / length) * sign);
+    // The tangent is (dx/dz, 0, 1). Outward is its cross product with +Y.
+    normal.setXYZ(index, (-1 / length) * sign, 0, (slope / length) * sign);
   }
   return geometry;
 }
@@ -310,7 +316,7 @@ function createSpineBandGeometry(span, bulge, cordHeight = 0.02, protrusion = 0.
     const slope = (4 * bulge * k) / span;
     const invLen = 1 / Math.hypot(1, slope);
     const nx = -invLen;
-    const nz = -slope * invLen;
+    const nz = slope * invLen;
     // Taper cord height gently right at the board joints
     const edgeTaper = smoothEdge(1 - Math.abs(k));
     const localOut = protrusion * (0.28 + 0.72 * edgeTaper);
@@ -331,7 +337,8 @@ function createSpineBandGeometry(span, bulge, cordHeight = 0.02, protrusion = 0.
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      indices.push(a, b, c, b, d, c);
+      // Increasing arc precedes increasing height, just as on the wrap.
+      indices.push(a, c, b, b, c, d);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -405,6 +412,17 @@ function createCornerCapGeometry(leg, boardThick, style = "plain", roundRadius =
       traceInnerHypotenuse(shape, size);
       shape.closePath();
     }
+    if (style === "filigree" && !flipNormal) {
+      // Pierced leaves on the outside only. The smaller return sits on the pastedown.
+      for (const mirror of [false, true]) {
+        const xy = (x, y) => mirror ? [-y * size, -x * size] : [-x * size, -y * size];
+        const leaf = new THREE.Path();
+        leaf.moveTo(...xy(0.375, 0.24));
+        leaf.bezierCurveTo(...xy(0.36, 0.135), ...xy(0.47, 0.115), ...xy(0.656, 0.11));
+        leaf.bezierCurveTo(...xy(0.55, 0.17), ...xy(0.48, 0.276), ...xy(0.375, 0.24));
+        shape.holes.push(leaf);
+      }
+    }
     const g = new THREE.ExtrudeGeometry(shape, {
       depth: lip * 0.68,
       bevelEnabled: true,
@@ -473,10 +491,20 @@ function createCornerCapGeometry(leg, boardThick, style = "plain", roundRadius =
     wUv.setXY(i, clamp(-wPos.getX(i) / leg, 0, 1), clamp(-wPos.getY(i) / leg, 0, 1));
   }
 
+  // A small domed pin catches its own glint even at grazing angles. Its UVs
+  // sample untooled metal beyond the diagonal, away from the recessed collar.
+  const pin = new THREE.SphereGeometry(leg * 0.061, 12, 4, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  pin.scale(1, 0.56, 1);
+  pin.rotateX(Math.PI / 2);
+  pin.translate(-leg * 0.23, -leg * 0.23, boardThick * 0.5 + lip * 0.68 + 0.00088);
+  const pinUV = pin.getAttribute("uv");
+  for (let i = 0; i < pinUV.count; i++) {
+    pinUV.setXY(i, 0.81 + pinUV.getX(i) * 0.1, 0.81 + pinUV.getY(i) * 0.1);
+  }
   const parts = [
     makeFace(leg, boardThick * 0.5 + 0.0004, false),
     makeFace(innerLeg, -boardThick * 0.5 - 0.0004, true),
-    wrapRim
+    wrapRim, pin
   ];
   return mergeGeometriesSimple(parts);
 }
@@ -539,32 +567,6 @@ function createSlipcaseWallGeometry() {
   }
   g.computeVertexNormals();
   return g;
-}
-
-/** Lightweight non-indexed geometry merger (zero extra addon imports). */
-function mergeGeometriesSimple(geos) {
-  const nonIndexed = geos.map((g) => (g.index ? g.toNonIndexed() : g));
-  let totalVerts = 0;
-  nonIndexed.forEach((g) => { totalVerts += g.getAttribute("position").count; });
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  const uvs = new Float32Array(totalVerts * 2);
-  let offset = 0;
-  nonIndexed.forEach((g) => {
-    const pos = g.getAttribute("position");
-    const norm = g.getAttribute("normal");
-    const uv = g.getAttribute("uv");
-    positions.set(pos.array, offset * 3);
-    if (norm) normals.set(norm.array, offset * 3);
-    if (uv) uvs.set(uv.array, offset * 2);
-    offset += pos.count;
-    g.dispose();
-  });
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  merged.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  merged.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-  return merged;
 }
 
 /**
@@ -823,91 +825,19 @@ function getStitchTexture() {
   return texture;
 }
 
-/** Precompute static flex basis arrays for a leaf surface so page deformation runs with zero trig/pow per frame. */
-function precomputeLeafSurface(geometry, direction) {
-  const position = geometry.attributes.position;
-  const count = position.count;
-  const base = Float32Array.from(position.array);
-  const archBasis = new Float32Array(count);
-  const dArchDu = new Float32Array(count);
-  const restArchBasis = new Float32Array(count);
-  const dRestArchDu = new Float32Array(count);
-  const twistBasis = new Float32Array(count);
-  const dTwistDu = new Float32Array(count);
-  const dTwistDv = new Float32Array(count);
-
-  const duSign = direction > 0 ? 1 : -1;
-  for (let v = 0; v < count; v += 1) {
-    const x = base[v * 3];
-    const y = base[v * 3 + 1];
-    const u = clamp(x + 0.5, 0, 1);
-    const mappedU = direction > 0 ? u : 1 - u;
-
-    // Turning-page smooth arch + free-edge lift
-    const sinPiU = Math.sin(Math.PI * mappedU);
-    const cosPiU = Math.cos(Math.PI * mappedU);
-    const yMod = 1 + y * 0.14;
-    archBasis[v] = (sinPiU * 0.84 + mappedU * mappedU * 0.16) * yMod * direction;
-    dArchDu[v] = (Math.PI * cosPiU * 0.84 + 0.32 * mappedU) * yMod * duSign * direction;
-
-    // Natural open-book resting spine-valley arch: rises steeply out of the bound gutter,
-    // crests gently around u=0.28, and settles softly towards the fore-edge.
-    const safeU = Math.max(0.0001, mappedU);
-    const uPow = Math.pow(safeU, 0.68);
-    const archWave = Math.sin(Math.PI * uPow);
-    const dampOut = 1 - 0.38 * mappedU;
-    restArchBasis[v] = archWave * dampOut * direction;
-    const dWave = Math.cos(Math.PI * uPow) * Math.PI * 0.68 * Math.pow(safeU, -0.32);
-    dRestArchDu[v] = (dWave * dampOut - archWave * 0.38) * duSign * direction;
-
-    // Diagonal twist + subtle horizontal ripple during drag/peek
-    const uTwist = Math.pow(safeU, 1.35);
-    const duTwist = 1.35 * Math.pow(safeU, 0.35);
-    const absY = Math.abs(y);
-    const rippleEnv = 1 - Math.min(1, absY * 1.65);
-    const sin2Pi = Math.sin(mappedU * Math.PI * 2);
-    const cos2Pi = Math.cos(mappedU * Math.PI * 2);
-    twistBasis[v] = (y * uTwist + sin2Pi * rippleEnv * 0.09) * direction;
-    dTwistDu[v] = (y * duTwist + Math.PI * 2 * cos2Pi * rippleEnv * 0.09) * duSign * direction;
-    const dRippleDv = absY * 1.65 < 1 ? -Math.sign(y) * 1.65 : 0;
-    dTwistDv[v] = (uTwist + sin2Pi * dRippleDv * 0.09) * direction;
-  }
-
-  return {
-    geometry,
-    position,
-    normal: geometry.attributes.normal,
-    base,
-    direction,
-    archBasis,
-    dArchDu,
-    restArchBasis,
-    dRestArchDu,
-    twistBasis,
-    dTwistDu,
-    dTwistDv
-  };
-}
-
 // One trim size for every book, so the heavy geometry is built once and shared.
 const DIM = (() => {
-  const { width, height, depth } = BOOK_FORMAT;
   const board = 0.032;
   const spineWidth = 0.082;
   return {
-    width,
-    height,
-    depth,
+    ...BOOK_BLOCK,
     board,
     coverRadius: 0.0045,
     pageRadius: 0.0025,
     spineRadius: 0.0015,
     spineBoardThickness: 0.014,
     spineBulge: 0.024,
-    spineWidth,
-    pageWidth: width - 0.074,
-    pageHeight: height - 0.068,
-    pageDepth: depth - 0.026
+    spineWidth
   };
 })();
 
@@ -1046,6 +976,8 @@ function swapUniforms() {
 function compileRelief(shader) {
   shader.uniforms.reliefMap = this.userData.relief.map;
   shader.uniforms.reliefScale = this.userData.relief.scale;
+  shader.uniforms.shelfRest = this.userData.relief.rest;
+  shader.uniforms.neighbours = this.userData.relief.neighbours;
   shader.uniforms.swapMap = this.userData.swap.map;
   shader.uniforms.swap = this.userData.swap.amount;
   shader.uniforms.grainScale = this.userData.grainScale;
@@ -1064,6 +996,21 @@ function compileRelief(shader) {
   shader.fragmentShader = shader.fragmentShader
     .replace("#include <map_pars_fragment>", `#include <map_pars_fragment>\n${SWAP_PARS}`)
     .replace("#include <map_fragment>", SWAP_MAP)
+    .replace("#include <common>", `#include <common>
+      uniform float shelfRest;
+      uniform vec4 neighbours;`)
+    .replace("#include <opaque_fragment>", `
+      // Near the board foot and between standing spines, light from the
+      // room is occluded even on the mobile path without screen-space AO.
+      if (shelfRest > 0.) {
+        float foot = 1. - smoothstep(0., .112, vMapUv.y);
+        vec2 sides = vec2(vMapUv.x, 1. - vMapUv.x);
+        vec2 shade = 1. - smoothstep(vec2(0.), vec2(.24), sides);
+        vec2 height = 1. - smoothstep(neighbours.zw - .08, neighbours.zw + .08, vec2(vMapUv.y));
+        float seam = dot(neighbours.xy, height * shade * shade);
+        outgoingLight *= (1. - shelfRest * .49 * foot * foot) * (1. - shelfRest * .52 * seam);
+      }
+      #include <opaque_fragment>`)
     .replace("#include <bumpmap_pars_fragment>", `#include <bumpmap_pars_fragment>\n${RELIEF_PARS}`)
     .replace(
       "#include <normal_fragment_maps>",
@@ -1072,7 +1019,9 @@ function compileRelief(shader) {
 }
 
 function withRelief(material, grainX = 1, grainY = 1) {
-  material.userData.relief = { map: { value: null }, scale: { value: 0 } };
+  material.userData.relief = {
+    map: { value: null }, scale: { value: 0 }, rest: { value: 1 }, neighbours: { value: new THREE.Vector4(0, 0, 0, 0) }
+  };
   material.userData.swap = swapUniforms();
   material.userData.grainScale = { value: new THREE.Vector2(grainX, grainY) };
   material.onBeforeCompile = compileRelief;
@@ -1095,16 +1044,34 @@ function compileLeaf(shader) {
   // blackens hairlines as the mip chain resolves a foil into the cloth.
   diffuseColor *= vec4( leafTint, sampledDiffuseColor.a );
 #endif`)
-    .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= leafTint;");
+    .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= leafTint;")
+    .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      // Broad, shallow undulations in beaten leaf. A smooth metal print
+      // otherwise reflects the window as a single flat sheet of colour.
+      vec2 p = vMapUv * vec2(58., 87.);
+      vec2 undulation = sin(p + sin(p.yx * .51)) + .45 * sin(p.yx * 2.8);
+      normal = normalize(normal + vec3(undulation * .018 * metalnessFactor, 0.));
+    `);
 }
 
 function compileThrough(shader) {
   shader.uniforms.throughMap = this.userData.through.map;
   shader.uniforms.throughAmount = this.userData.through.amount;
+  shader.uniforms.stockLevel = this.userData.through.stock;
   shader.fragmentShader = shader.fragmentShader
-    .replace("#include <map_pars_fragment>", "#include <map_pars_fragment>\nuniform sampler2D throughMap;\nuniform float throughAmount;")
+    .replace("#include <map_pars_fragment>", "#include <map_pars_fragment>\nuniform sampler2D throughMap;\nuniform float throughAmount;\nuniform float stockLevel;")
     .replace("#include <map_fragment>", `#include <map_fragment>
 #ifdef USE_MAP
+  // Linear-light mipmaps wash out hairlines on a distant page. Restore
+  // partial ink coverage only while minified, leaving bare paper, solid
+  // strokes, illustrations and close-up views alone. No extra texture tap.
+  if (stockLevel > 0.0) {
+    vec2 footprint = fwidth(vMapUv) * vec2(512., 768.);
+    float gain = .70 * smoothstep(.49, 1.16, max(footprint.x, footprint.y));
+    float value = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+    float coverage = clamp(1. - value / stockLevel, 0., 1.);
+    diffuseColor.rgb *= 1. - gain * coverage;
+  }
   if ( throughAmount > 0.0 ) {
     vec3 behind = texture2D( throughMap, vec2( 1.0 - vMapUv.x, vMapUv.y ) ).rgb;
     float ink = clamp( 1.0 - dot( behind, vec3( 0.3333 ) ) / 0.84, 0.0, 1.0 );
@@ -1114,7 +1081,7 @@ function compileThrough(shader) {
 }
 
 function withThrough(material) {
-  material.userData.through = { map: { value: null }, amount: { value: 0 } };
+  material.userData.through = { map: { value: null }, amount: { value: 0 }, stock: { value: 0 } };
   material.onBeforeCompile = compileThrough;
   return material;
 }
@@ -1141,6 +1108,9 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   const body = new THREE.Group();
   body.name = "book-body";
   motion.add(body);
+  const turning = new THREE.Group();
+  turning.name = "moving-leaves";
+  motion.add(turning);
   const block = new THREE.Group();
   block.name = "book-block";
   body.add(block);
@@ -1217,6 +1187,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   const cornerMetalMaterial = physical({
     metalness: 0.94,
     roughness: 0.24,
+    map: getCornerBumpTexture("plain"),
     bumpMap: getCornerBumpTexture("plain"),
     bumpScale: 0.008,
     clearcoat: 0.16,
@@ -1260,10 +1231,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   pageBlock.position.x = 0.018;
   block.add(pageBlock);
 
-  // Subtle turned-page left stack block mounted on the inside of the front cover
-  // so it rotates flush with frontPivot and swells naturally as the reader advances.
-  const leftStack = createMesh(g.pageBlock, pageMaterial, "left-page-stack", false, true);
-  leftStack.visible = false;
+  let openPiles = false, rightPile, leftPile, guard;
 
   const backPivot = new THREE.Group();
   backPivot.name = "back-cover-pivot";
@@ -1300,35 +1268,37 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   const frontPivot = new THREE.Group();
   frontPivot.name = "front-cover-pivot";
   frontPivot.position.set(-d.width * 0.5, 0, d.depth * 0.5 + d.board * 0.5);
+  const frontSkin = new THREE.Group();
+  frontSkin.name = "board-hardware";
+  frontPivot.add(frontSkin);
   const frontCover = createMesh(g.cover, cloth, "front-cover");
   frontCover.position.x = d.width * 0.5;
-  frontPivot.add(frontCover);
+  frontSkin.add(frontCover);
   const coverPlane = createMesh(g.coverSurface, coverArt, "cover-art", false, true);
   coverPlane.position.set(d.width * 0.5, 0, d.board * 0.5 + 0.00035);
-  frontPivot.add(coverPlane);
+  frontSkin.add(coverPlane);
   const foilPlane = createMesh(g.coverSurface, foilArt, "foil-art", false, false);
   foilPlane.position.set(d.width * 0.5, 0, d.board * 0.5 + 0.00072);
-  frontPivot.add(foilPlane);
+  frontSkin.add(foilPlane);
   const frontEndpaper = createMesh(g.endpaper, endpaperMaterial, "front-endpaper", false, true);
   frontEndpaper.position.set(d.width * 0.5, 0, -d.board * 0.5 - 0.0005);
   frontEndpaper.rotation.y = Math.PI;
-  frontPivot.add(frontEndpaper);
-  const frontTurnIns = addTurnIns(frontPivot, "front", -d.board * 0.5 - 0.001, cloth);
+  frontSkin.add(frontEndpaper);
+  const frontTurnIns = addTurnIns(frontSkin, "front", -d.board * 0.5 - 0.001, cloth);
   const frontGroove = createMesh(shared.plane, grooveMaterial, "front-hinge-groove", false, false);
   frontGroove.scale.set(0.009, d.height * 0.96, 1);
   frontGroove.position.set(0.036, 0, d.board * 0.5 + 0.0005);
-  frontPivot.add(frontGroove);
-  frontPivot.add(leftStack);
-  body.add(frontPivot);
+  frontSkin.add(frontGroove);
+  turning.add(frontPivot);
 
   /* ----- 3D wrap-around metal corner protectors ----- */
   const frontTopCorner = createMesh(g.cornerPlain, cornerMetalMaterial, "corner-front-top", true, true);
   frontTopCorner.position.set(d.width, d.height * 0.5, 0);
-  frontPivot.add(frontTopCorner);
+  frontSkin.add(frontTopCorner);
 
   const frontBottomCorner = createMesh(g.cornerPlainMirrored, cornerMetalMaterial, "corner-front-bottom", true, true);
   frontBottomCorner.position.set(d.width, -d.height * 0.5, 0);
-  frontPivot.add(frontBottomCorner);
+  frontSkin.add(frontBottomCorner);
 
   // Back board outer face is -z: rotating top-front by PI around X gives bottom-back (-z outer).
   const backBottomCorner = createMesh(g.cornerPlain, cornerMetalMaterial, "corner-back-bottom", true, true);
@@ -1367,7 +1337,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   });
   const seal = createMesh(g.seal, sealMaterial, "wax-seal", true, true);
   seal.scale.set(1.16, 1.16, 1);
-  frontPivot.add(seal);
+  frontSkin.add(seal);
   let sealKey = "";
 
   function applySeal() {
@@ -1560,13 +1530,12 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   /* ----- gusseted inside paper pocket + peeking vintage collector card ----- */
   const pocketMaterial = physical({
-    bumpMap: paperFace, bumpScale: 0.0016,
+    map: getPocketTexture(), bumpMap: paperFace, bumpScale: 0.0016,
     roughness: 0.9, metalness: 0, sheen: 0.05, side: THREE.DoubleSide
   });
   const pocketShadowMaterial = physical({ color: 0x261d14, roughness: 0.98, metalness: 0, side: THREE.DoubleSide });
   const pocketCardCanvas = document.createElement("canvas");
-  pocketCardCanvas.width = 256;
-  pocketCardCanvas.height = 176;
+  pocketCardCanvas.width = pocketCardCanvas.height = 1;
   const pocketCardTexture = new THREE.CanvasTexture(pocketCardCanvas);
   pocketCardTexture.colorSpace = THREE.SRGBColorSpace;
   pocketCardTexture.anisotropy = 4;
@@ -1576,32 +1545,14 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   });
   let pocketCardKey = "";
   function paintPocketCard() {
-    const title = (rig.data.title || "Folio Atelier").slice(0, 22);
-    const key = `${title}|${rig.data.foil?.color || "#d8b464"}`;
+    const key = plateSignature(rig.data);
     if (key === pocketCardKey) return;
     pocketCardKey = key;
-    const ctx = pocketCardCanvas.getContext("2d");
-    ctx.fillStyle = "#f4ecdc";
-    ctx.fillRect(0, 0, 256, 176);
-    ctx.strokeStyle = "rgba(80,58,36,0.45)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(10, 10, 236, 156);
-    ctx.lineWidth = 0.8;
-    ctx.strokeRect(16, 16, 224, 144);
-    ctx.fillStyle = "#6c5238";
-    ctx.font = '600 11px "Inter", sans-serif';
-    ctx.textAlign = "center";
-    ctx.fillText("EX LIBRIS  \u00b7  FOLIO ATELIER", 128, 38);
-    ctx.fillStyle = "#2b2218";
-    ctx.font = 'italic 500 20px "Cormorant Garamond", "Noto Serif SC", serif';
-    ctx.fillText(title, 128, 66);
-    ctx.strokeStyle = "rgba(110,88,62,0.3)";
-    for (let y = 92; y <= 144; y += 16) {
-      ctx.beginPath();
-      ctx.moveTo(32, y);
-      ctx.lineTo(224, y);
-      ctx.stroke();
+    if (pocketCardCanvas.width === 1) {
+      pocketCardCanvas.width = 576;
+      pocketCardCanvas.height = 400;
     }
+    paintBookplate(pocketCardCanvas, rig.data);
     pocketCardTexture.needsUpdate = true;
   }
   const pocket = new THREE.Group();
@@ -1613,12 +1564,20 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   pocketBacking.scale.set(d.width * 0.24, 0.06, 1);
   pocketBacking.position.set(0, pocketHeight * 0.5 - 0.032, -0.0009);
   const pocketCard = createMesh(g.pocketCard, pocketCardMaterial, "pocket-card", false, true);
-  pocketCard.position.set(0.035, pocketHeight * 0.26, -0.00025);
-  pocketCard.rotation.z = -0.055;
+  function revealInsert(at) {
+    // Clear the notched lip completely before lifting the card toward the eye.
+    const slide = THREE.MathUtils.smootherstep(at, 0, .7);
+    const lift = THREE.MathUtils.smootherstep(at, .65, .94);
+    const settle = THREE.MathUtils.smootherstep(at, .86, 1);
+    pocketCard.position.set(.035 * (1 - slide), pocketHeight * (.338 + .59 * slide - .19 * settle), -.00074 + lift * .09);
+    pocketCard.rotation.z = -.055 + .105 * slide - .05 * lift;
+    pocketCard.scale.setScalar(1 + lift * .33);
+  }
+  revealInsert(0);
   pocket.add(pocketBacking, pocketCard, pocketFace);
   pocket.position.set(d.width * 0.5 - 0.002, -d.height * 0.5 + 0.052 + pocketHeight * 0.5, -d.board * 0.5 - 0.0024);
   pocket.rotation.y = Math.PI;
-  frontPivot.add(pocket);
+  frontSkin.add(pocket);
 
   /* ----- slipcase (with semicircular thumb-cutout & dynamic hardware clearance) ----- */
   if (!shared.caseWeave) {
@@ -1832,7 +1791,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     const pivot = new THREE.Group();
     pivot.name = `leaf-${order}`;
     const faces = [1, -1].map((direction) => {
-      const geometry = new THREE.PlaneGeometry(1, 1, FLEXIBLE_PAGE_SEGMENTS, FLEXIBLE_PAGE_VERTICAL_SEGMENTS);
+      const geometry = new THREE.PlaneGeometry(1, 1, COLUMNS, ROWS);
+      geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+      geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+      geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), .8);
       const material = sheetMaterial();
       sheetMaterials.push(material);
       const mesh = createMesh(geometry, material, `leaf-${order}-${direction > 0 ? "front" : "back"}`, false, true);
@@ -1845,66 +1807,177 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
         mesh,
         material,
         target: null,
-        surface: precomputeLeafSurface(geometry, direction)
+        surface: geometry.attributes
       };
     });
     pivot.userData.faces = faces;
     pivot.userData.printed = order < PRINTED_LEAVES;
+    pivot.userData.turn = { value: 0, velocity: 0 };
     pivot.userData.flex = {
       curve: 0,
       curveVelocity: 0,
       twist: 0,
       twistVelocity: 0,
       restArch: 0,
+      width: visiblePageWidth, height: visiblePageHeight,
       surfaces: faces.map((face) => face.surface)
     };
-    body.add(pivot);
+    turning.add(pivot);
     leaves.push(pivot);
   }
 
-  let leftStackDepth = 0;
+  let fraction = 0, opening = 0;
+  let shoulder = 0, level = d.pageDepth * bulk * .5;
+  let seam = -d.width * .5 + d.spineWidth * .65;
+  let leftDrop = 0, rightDrop = 0;
+  const pageHits = [...pageSurfaces, pageBlock];
+  // At full extension the wrap tucks into both hinge grooves. The boards
+  // part slightly and the text block centres itself over the resulting fold.
+  const openGutter = () => Math.min(.13, .35 * (d.depth * bulk + 2 * d.board) / turning.scale.x);
+  // The two boards and solid text block enclose these surfaces. Reopen
+  // them before the book leaves the shelf. No shader or geometry churn.
+  const internals = [frontEndpaper, backEndpaper, ...Object.values(frontTurnIns),
+    ...Object.values(backTurnIns), ...leaves];
+  let onShelf = false;
+  function closeForShelf(closed) {
+    onShelf = closed;
+    pocket.visible = !closed && Boolean(rig.data.structure?.pocket?.show);
+    if (pocket.visible && pocketCard.visible) paintPocketCard();
+    if (closed) revealInsert(0);
+    for (const object of internals) object.visible = !closed;
+  }
+
   function assignLeafSlots() {
     const count = leaves.length;
     // Leave room inside the shut board for the endpaper or the raised pocket,
     // even on the thinnest block. Each sheet has two faces 0.00024 apart.
-    const inset = pocket.visible ? 0.0052 : 0.0015;
+    const inset = book.structure?.pocket?.show ? 0.0052 : 0.0015;
     const pitch = Math.min(0.0015, ((d.depth - d.pageDepth) * bulk * 0.5 - inset) / count);
     leaves.forEach((pivot, order) => {
       pivot.userData.order = order;
-      pivot.userData.restZ = d.pageDepth * bulk * 0.5 + (count - order) * pitch;
-      pivot.userData.turnedZ = d.depth * bulk * 0.5 + d.board + 0.009 + leftStackDepth + order * 0.0015;
-      pivot.position.x = -d.width * 0.5 + d.spineWidth * 0.65;
+      const trim = turning.scale.x;
+      const gap = pitch + shoulder * (.0016 - pitch);
+      pivot.userData.restZ = (level + (count - order) * gap) / trim;
+      pivot.userData.turnedZ = (level + (order + 1) * gap) / trim;
+      pivot.userData.rightDrop = rightDrop / trim;
+      pivot.userData.leftDrop = leftDrop / trim;
+      pivot.position.x = seam;
     });
   }
   assignLeafSlots();
   leaves.forEach((pivot) => { pivot.position.z = pivot.userData.restZ; });
 
-  /** Shift subtle left/right page stack thickness as the reader moves through the book. */
-  function setSpreadProgress(ratio) {
-    const thick = clamp(ratio, 0, 1) * 0.16 * bulk;
-    const depth = thick * d.pageDepth;
-    if (leftStackDepth === depth) return;
-    leftStackDepth = depth;
-    leftStack.visible = depth > 0.0005;
-    if (leftStack.visible) {
-      leftStack.scale.set(0.94, 0.985, thick);
-      // Rest flush on the inside front endpaper (local -z of frontPivot faces the reader when open).
-      leftStack.position.set(
-        d.spineWidth * 0.65 + d.pageWidth * 0.47,
-        0,
-        -d.board * 0.5 - 0.005 - leftStackDepth * 0.5
-      );
+  // The case rolls onto its back about the two cloth joints. The hard spine
+  // slides under the boards as they approach the table. The sewn hollow and
+  // the printed sheets remain free to bow independently of that outer case.
+  function setSpreadProgress(ratio, angle = 0, force = false) {
+    if (!force && fraction === ratio && opening === angle) return;
+    fraction = ratio;
+    opening = angle;
+    const trim = turning.scale.x;
+    const outer = d.depth * bulk * .5 + d.board;
+    const half = d.width * .5;
+    const roll = Math.PI * .5 * THREE.MathUtils.smootherstep(angle, 1.15, 2.88);
+    const flat = 1 - Math.cos(roll);
+    const projected = Math.sin(roll);
+    const slip = THREE.MathUtils.smoothstep(roll, .45, Math.PI * .5);
+    const span = 2 * outer / trim;
+    const gap = (span + (openGutter() - span) * slip) * projected;
+    const tuck = THREE.MathUtils.smoothstep(roll, 1.05, Math.PI * .5);
+    const tuckWidth = Math.min(span, openGutter() + .088);
+    spineSkin.scale.z = bulk / trim * (1 + (tuckWidth / span - 1) * tuck);
+    const hinge = outer * (1 - 2 * flat) - d.board * .5 * Math.cos(angle);
+    spineRoll.position.set(-half - gap * .5, 0, -outer * flat / trim);
+    spineRoll.rotation.y = -roll;
+    frontPivot.position.set(-half - gap, 0, hinge / trim);
+    shoulder = THREE.MathUtils.smoothstep(angle, 1.88, 2.95);
+    seam = -half + d.spineWidth * .65 * (1 - shoulder) - gap * .5 * shoulder;
+
+    // Transfer actual depth. One thin end leaf protects the back pastedown.
+    const left = .975 * clamp(ratio, 0, 1);
+    const right = 1 - left;
+    const total = d.pageDepth * bulk;
+    const leftDepth = total * left;
+    const width = d.pageWidth - .01 * shoulder;
+    const cx = .018 + shoulder * (-half + width * .5 - .018);
+    const cz = -d.pageDepth * left * .5;
+    const zMax = total * .5 - leftDepth;
+    const leftMax = -total * .5 + leftDepth;
+    // A slight convex transition keeps the seam from kinking at halfway.
+    level = Math.sqrt(zMax * zMax + shoulder * .00018);
+    rightDrop = level - zMax;
+    leftDrop = (level - leftMax) * shoulder;
+    pageBlock.scale.set(width / d.pageWidth, 1, right);
+    pageBlock.position.set(cx, 0, cz);
+    foreEdge.position.set(cx + width * .5 + .0012, 0, cz);
+    foreEdge.scale.x = d.pageDepth * .992 * right;
+    for (const edge of headAndTail) {
+      edge.scale.set(width - .006, d.pageDepth * .992 * right, 1);
+      edge.position.x = cx;
+      edge.position.z = cz;
     }
+    // The book on the shelf keeps its shared, rounded solid. Construct
+    // individual bent signatures only for books that are actually opened.
+    const spread = angle > 2.69;
+    if (spread !== openPiles) {
+      openPiles = spread;
+      pageBlock.visible = foreEdge.visible = spread === false;
+      for (const edge of headAndTail) edge.visible = !spread;
+      if (spread && !rightPile) {
+        const surfaces = [pageMaterial, headTailEdgeMaterial, foreEdgeMaterial];
+        rightPile = stackMesh(false, surfaces, visiblePageWidth, visiblePageHeight + .006);
+        leftPile = stackMesh(true, surfaces, visiblePageWidth, visiblePageHeight + .006);
+        guard = foldedGuard(endpaperMaterial, d.height - 2 * PASTE_INSET.y, d.width - 2 * PASTE_INSET.x);
+        turning.add(rightPile.mesh, leftPile.mesh, guard.mesh);
+      }
+      guard.mesh.visible = spread;
+      if (!spread) {
+        rightPile.mesh.visible = leftPile.mesh.visible = false;
+        pageHits.length = pageSurfaces.length;
+        pageHits.push(pageBlock);
+      }
+    }
+    if (spread) {
+      rightPile.mesh.position.x = leftPile.mesh.position.x = seam;
+      rightPile.shape(rightDrop / trim, level / trim, total * right / trim, right);
+      leftPile.shape(leftDrop / trim, level / trim, leftDepth / trim, left);
+      const join = PASTE_INSET.x + .003, paste = (d.board * .5 + .0008) / trim;
+      guard.bend(frontPivot.position.x + join * Math.cos(angle) + paste * Math.sin(angle),
+        frontPivot.position.z + join * Math.sin(angle) - paste * Math.cos(angle),
+        seam - .001, (level - leftDepth - .001) / trim);
+      // Three's raycaster also reports hidden meshes. Never let an old
+      // rectangular block win the pick over a curved sheet or endpaper.
+      pageHits.length = pageSurfaces.length;
+      pageHits.push(rightPile.mesh);
+      if (leftPile.mesh.visible) pageHits.push(leftPile.mesh);
+    }
+
+    const hollow = 1 - shoulder * .84;
+    spineLining.position.x = seam - d.spineWidth * .27 * (1 - shoulder);
+    spineLining.scale.z = hollow;
+    spineLining.position.z = -d.pageDepth * .5 * (1 - hollow);
+    for (const hb of headbands) {
+      hb.scale.z = clamp(bulk * .96, .5, 1.56) * hollow;
+      hb.position.x = spineLining.position.x + (1 - shoulder) * .046;
+      hb.position.z = spineLining.position.z * bulk;
+    }
+    ribbon.position.z = Math.max(-total * .5 + .0005, zMax - .009);
+    secondRibbon.position.z = ribbon.position.z + .0024;
     assignLeafSlots();
   }
 
   /* ----- spine, 3D raised bands, headbands, draped ribbons, edges ----- */
+  const spineRoll = new THREE.Group();
+  spineRoll.name = "spine-joint";
+  turning.add(spineRoll);
+  const spineSkin = new THREE.Group();
+  spineRoll.add(spineSkin);
   const spine = createMesh(g.spine, spineArt, "rounded-spine");
-  spine.position.x = -d.width * 0.5 + 0.0015;
-  block.add(spine);
+  spine.position.x = 0.0015;
+  spineSkin.add(spine);
   const spineFoil = createMesh(g.spineFoil, spineFoilArt, "spine-foil", false, false);
   spineFoil.position.x = spine.position.x - 0.00045;
-  block.add(spineFoil);
+  spineSkin.add(spineFoil);
 
   // Up to five physical 3D raised cords hugging the rounded spine
   const spineBands = new THREE.Group();
@@ -1917,7 +1990,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     spineBands.add(cord);
     spineBandMeshes.push(cord);
   }
-  block.add(spineBands);
+  spineSkin.add(spineBands);
 
   const liningMaterial = physical({ roughness: 0.96, metalness: 0, side: THREE.DoubleSide });
   const spineLining = createMesh(g.spineLining, liningMaterial, "spine-lining");
@@ -1960,12 +2033,13 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   foreEdge.rotation.y = Math.PI * 0.5;
   foreEdge.position.set(0.018 + d.pageWidth * 0.5 + 0.0012, 0, 0);
   block.add(foreEdge);
-  [-1, 1].forEach((direction) => {
+  const headAndTail = [-1, 1].map((direction) => {
     const edge = createMesh(shared.plane, headTailEdgeMaterial, direction > 0 ? "head-edge" : "tail-edge", false, true);
     edge.scale.set(d.pageWidth - 0.006, d.pageDepth * 0.992, 1);
     edge.rotation.x = direction > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
     edge.position.set(0.018, direction * (d.pageHeight * 0.5 + 0.0012), 0);
     block.add(edge);
+    return edge;
   });
 
   /* ----- hit target and contact shadow ----- */
@@ -1977,14 +2051,14 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   body.add(hit);
 
   const contactShadowMaterial = new THREE.MeshBasicMaterial({
-    map: getContactShadowTexture(),
+    map: getBookShadowTexture(),
     transparent: true,
     opacity: 0.34,
     depthWrite: false,
     side: THREE.DoubleSide
   });
   const contactShadow = createMesh(shared.plane, contactShadowMaterial, "contact-shadow", false, false);
-  contactShadow.scale.set(d.width * 1.26, d.depth * 2.15, 1);
+  contactShadow.scale.set(d.width * 1.48, (d.depth + 2 * d.board) * 2.68, 1);
   contactShadow.rotation.x = -Math.PI * 0.5;
   contactShadow.rotation.order = "ZXY";
   contactShadow.position.set(0, -d.height * 0.5 - 0.018, 0.025);
@@ -2037,8 +2111,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   // On the shelf, every trim stands on the same baseline. Once lifted,
   // centre the boards on the pivot used for orbit, fitting and export.
   let shelfRest = 1;
+  let ribbonRest = 1;
   function alignTrim() {
     body.position.y = d.height * 0.5 * (body.scale.y - 1) * shelfRest;
+    turning.position.y = body.position.y;
   }
 
   function applyStructure() {
@@ -2058,10 +2134,11 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     layoutTurnIns(frontTurnIns, rounded);
     layoutTurnIns(backTurnIns, rounded);
     body.scale.set(size, size, 1);
+    turning.scale.setScalar(size);
     block.scale.set(1, 1, bulk);
     alignTrim();
     const halfBlock = (d.depth * bulk) * 0.5;
-    frontPivot.position.z = halfBlock + d.board * 0.5;
+    frontSkin.scale.z = 1 / size;
     backPivot.position.z = -halfBlock - d.board * 0.5;
     // The spine and its raised cords span the block and both boards tightly.
     const spineSpan = (d.depth * bulk + d.board * 2.02) / ((d.depth + d.board * 2.02) * bulk);
@@ -2070,11 +2147,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     spineBands.scale.z = spineSpan;
     // Keep spine cloth/leather normal & roughness grain isotropic across every bulk.
     spineArt.userData.grainScale.value.set(clamp(0.32 * bulk, 0.18, 0.56), 1);
-    // Keep curved silk headbands flush with spine depth without distorting their tube cross-section.
-    headbands.forEach((hb) => { hb.scale.set(1, 1, clamp(bulk * 0.96, 0.5, 1.56)); });
-    // Bind both ribbons between sheets, below even the last blank leaf.
-    ribbon.position.z = (d.pageDepth * bulk) * 0.5 - 0.009;
-    secondRibbon.position.z = ribbon.position.z + 0.0024;
+    setSpreadProgress(fraction, opening, true);
 
     // Corner caps match exact square or rounded board geometry at the corner apex.
     frontTopCorner.position.set(d.width, d.height * 0.5, 0);
@@ -2082,7 +2155,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     backTopCorner.position.set(d.width, d.height * 0.5, 0);
     backBottomCorner.position.set(d.width, -d.height * 0.5, 0);
 
-    contactShadow.scale.set(d.width * 1.26 * size, d.depth * 2.15 * bulk, 1);
+    contactShadow.scale.set(d.width * 1.48 * size, (d.depth * bulk + 2 * d.board) * 2.68, 1);
     shapeBandWraps();
     const wasFastened = band.userData.wanted || clasp.userData.wanted;
     band.userData.wanted = Boolean(structure.band?.show);
@@ -2093,10 +2166,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     shapeClasp();
     clasp.userData.wanted = Boolean(structure.clasp?.show);
     claspMaterial.color.set((CLASP_METALS.find((metal) => metal.id === structure.clasp?.metal) || CLASP_METALS[0]).color);
-    pocket.visible = Boolean(structure.pocket?.show);
+    pocket.visible = !onShelf && Boolean(structure.pocket?.show);
     assignLeafSlots();
     pocketCard.visible = Boolean(structure.pocket?.show) && structure.pocket?.card !== false;
-    if (pocketCard.visible) paintPocketCard();
+    if (pocket.visible && pocketCard.visible) paintPocketCard();
     const endpaperHex = rig.data.details?.endpaper?.color || "#efe6d4";
     pocketMaterial.color.set(mixHex(endpaperHex, "#3a2a1a", 0.1));
     pocketShadowMaterial.color.set(mixHex(endpaperHex, "#2a1d14", 0.34));
@@ -2135,6 +2208,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       material.roughnessMap = maps.roughness;
       material.roughness = look.roughness;
       material.metalness = look.metalness;
+      material.specularIntensity = look.specular ?? 1;
       material.sheen = look.sheen;
       material.sheenRoughness = look.sheenRoughness;
       material.sheenColor.copy(sheenColor);
@@ -2229,8 +2303,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       cornerMetalMaterial.anisotropy = anisotropy;
       if ((cornerMetalMaterial.iridescence > 0) !== (iridescence > 0)) cornerMetalMaterial.needsUpdate = true;
       cornerMetalMaterial.iridescence = iridescence;
-      cornerMetalMaterial.bumpMap = getCornerBumpTexture(cornerStyle);
-      cornerMetalMaterial.bumpScale = cornerStyle === "plain" ? 0.003 : cornerStyle === "filigree" ? 0.014 : 0.011;
+      cornerMetalMaterial.map = cornerMetalMaterial.bumpMap = getCornerBumpTexture(cornerStyle);
+      cornerMetalMaterial.bumpScale = cornerStyle === "plain" ? 0.0016 : 0.0034;
     }
 
     if (glint > 0) setGlint(glint);
@@ -2253,6 +2327,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     headTailEdgeMaterial.map = edgeMaps.headTail;
     headTailEdgeMaterial.bumpMap = edgeMaps.headTail;
     const paperMeta = PAPER_STOCKS[spec.interior.paper] || PAPER_STOCKS.cream;
+    const base = new THREE.Color(paperMeta.base);
+    rig.stockLevel = paperMeta.dark ? 0 : (.2126 * base.r + .7152 * base.g + .0722 * base.b) * .94;
     [foreEdgeMaterial, headTailEdgeMaterial].forEach((material) => {
       if (edge.style === "gilt" || edge.style === "gauffered") {
         material.color.set(edge.color || "#d9b25f");
@@ -2281,16 +2357,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
         material.sheen = 0.018;
       }
     });
-    // Harmonize page block bevel tint with edge finish & paper stock without double-multiplying baked paperFace.
-    if (edge.style === "gilt" || edge.style === "gauffered") {
-      pageMaterial.color.set(mixHex(edge.color || "#d9b25f", "#c9a86a", 0.35));
-    } else if (edge.style === "gilt_crimson") {
-      pageMaterial.color.set(mixHex(edge.color || "#d9b25f", "#8f261e", 0.42));
-    } else if (edge.style === "tinted") {
-      pageMaterial.color.set(edge.color || "#c6532f");
-    } else {
-      pageMaterial.color.set(0xffffff);
-    }
+    // Gilding only touches the cut edges. The last exposed sheet is stock.
+    pageMaterial.color.set(0xffffff);
 
     ribbonMaterial.color.set(spec.details.ribbon.color);
     secondRibbonMaterial.color.set(spec.details.ribbon.second || spec.details.ribbon.color);
@@ -2445,7 +2513,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     return false;
   }
 
-  function repaint({ force = false, draft = false, hidden = null, budget = Infinity, fade = 0 } = {}) {
+  function repaint({ force = false, draft = false, hidden = null, budget = Infinity, fade = 0, previewScale = DRAFT_SCALE } = {}) {
     rig.painted = true;
     const faces = backPlane.visible ? ["front", "spine", "back"] : ["front", "spine"];
     if (budget < faces.length && hidden) faces.sort((a, b) => Number(Boolean(hidden[a])) - Number(Boolean(hidden[b])));
@@ -2455,7 +2523,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       return !hidden?.[faces[index]] && (state.base !== signature.base || state.foil !== signature.foil
         || (reliefOn() && state.relief !== signature.relief));
     }).length;
-    const draftScale = busy > 1 ? DRAFT_SCALE_MANY : DRAFT_SCALE;
+    const draftScale = busy > 1 ? Math.min(DRAFT_SCALE_MANY, previewScale) : previewScale;
     let pending = false;
     paintedFaces = 0;
     faces.forEach((face, index) => {
@@ -2468,7 +2536,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       }
       if (repaintFace(face, signatures[index], { force, draft, draftScale, hidden: hidden?.[face], fade })) pending = true;
     });
-    if (repaintEndpaper(force, draft && hidden?.endpaper)) pending = true;
+    if (frontEndpaper.visible && repaintEndpaper(force, draft && hidden?.endpaper)) pending = true;
     applyLook();
     return pending;
   }
@@ -2480,6 +2548,20 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   ];
   const probeNormal = new THREE.Vector3();
   const probeCentre = new THREE.Vector3();
+
+  // During a drag, upload just enough pixels for the board in view. Measure
+  // the nearer of the two boards in camera space after hiddenFaces updates
+  // the world matrices. Fixed tiers keep textures stable while orbiting.
+  function previewScale(camera, screenHeight) {
+    const depth = (plane) => -probeCentre.setFromMatrixPosition(plane.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z;
+    const near = Math.min(depth(coverPlane), depth(backPlane));
+    if (near <= 0) return DRAFT_SCALE;
+    const height = d.height * probeNormal.setFromMatrixColumn(coverPlane.matrixWorld, 1).length();
+    const pixels = screenHeight * height * camera.projectionMatrix.elements[5] / (2 * near);
+    if (pixels < FACE_SIZE.front.height * .55) return .625;
+    if (pixels < FACE_SIZE.front.height * .7) return .75;
+    return DRAFT_SCALE;
+  }
 
   function hiddenFaces(camera) {
     root.updateWorldMatrix(true, true);
@@ -2494,14 +2576,15 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   }
 
   /** Stand-ins for every switchable shader feature combination so edits never compile mid-frame. */
-  function shaderVariants() {
+  function shaderVariants(shelfLooks = null) {
     const group = new THREE.Group();
     const variant = (source, mesh, set) => {
       const saved = source.userData;
       source.userData = {};
       const material = source.clone();
       source.userData = saved;
-      if (saved.relief || saved.leaf) {
+      if (saved.relief || saved.leaf || saved.through) {
+        if (saved.through) material.userData.through = saved.through;
         if (saved.relief) material.userData.relief = saved.relief;
         if (saved.leaf) material.userData.leaf = saved.leaf;
         if (saved.swap) material.userData.swap = saved.swap;
@@ -2514,6 +2597,56 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       stand.receiveShadow = mesh.receiveShadow;
       group.add(stand);
     };
+    if (shelfLooks) {
+      // A faded book at the margin may only ever warm transparent sheets.
+      // The very first lift needs the opaque, printed-through program.
+      variant(sheetMaterials[0], pageSurfaces[0], (target) => { target.transparent = false; });
+      variant(endpaperMaterial, frontEndpaper, (target) => { target.transparent = false; });
+      for (const part of [pocketFace, pocketCard, pocketBacking]) {
+        variant(part.material, part, (target) => { target.transparent = false; });
+      }
+      // Margin fades change the WebGL program even for the narrow grooves
+      // along each board. Double-sided fittings also need a reverse pass.
+      const faded = (target) => { target.transparent = true; };
+      for (const part of [frontGroove, headbands[0], casePanels[0], caseLabel, claspUnits[0].plate, bandFront]) {
+        variant(part.material, part, faded);
+      }
+      for (const sheen of [0, .02]) {
+        variant(headTailEdgeMaterial, foreEdge, (target) => {
+          target.sheen = sheen;
+          target.transparent = true;
+        });
+      }
+      variant(cornerMetalMaterial, frontTopCorner, (target) => {
+        target.transparent = true;
+        target.clearcoat = .18;
+        target.iridescence = 0;
+        target.anisotropy = .34;
+      });
+      // The metal control can be touched before the rest of the studio
+      // variants are ready. Crossing 50% switches directional highlights
+      // on both the foil and the solid cast corners.
+      for (const [source, mesh] of [[foilArt, foilPlane], [spineFoilArt, spineFoil], [cornerMetalMaterial, frontTopCorner]]) {
+        for (const grain of [0, .34]) variant(source, mesh, (target) => {
+          target.transparent = source !== cornerMetalMaterial;
+          target.clearcoat = .18;
+          target.iridescence = 0;
+          target.anisotropy = grain;
+        });
+      }
+      // A rig may first be drawn at either end of the fade. These three
+      // materials cover both boards, the wrap and all raised cords.
+      for (const [source, mesh] of [[cloth, frontCover], [coverArt, coverPlane], [spineArt, spine]]) {
+        for (const look of shelfLooks) {
+          for (const transparent of [false, true]) variant(source, mesh, (target) => {
+            target.sheen = look.sheen;
+            target.clearcoat = look.clearcoat;
+            target.transparent = transparent;
+          });
+        }
+      }
+      return group;
+    }
     const both = [0, 1];
     [[cloth, frontCover], [spineBandMaterial, spineBands.children[0]], [coverArt, coverPlane], [backArt, backPlane], [spineArt, spine]].forEach(([material, mesh]) => {
       both.forEach((sheen) => both.forEach((coat) => variant(material, mesh, (target) => {
@@ -2557,6 +2690,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   function setLeafPage(pivot, side, entry, index, pageScale, epoch = 0) {
     const face = pivot.userData.faces[side];
+    face.material.userData.through.stock.value = entry && entry.type !== "plate" ? rig.stockLevel : 0;
     if (!entry) {
       face.material.map = rig.paperFace;
       linkShowThrough(pivot);
@@ -2579,6 +2713,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   // with inline analytical normals (zero computeVertexNormals cost!).
   let lastRibbonAngle = 999;
   let lastRibbonRest = -1;
+  let ribbonFall = 0;
   function bendRibbon(geo, base, angle, length, anchorY, rest) {
     const pos = geo.attributes.position;
     const norm = geo.attributes.normal;
@@ -2592,6 +2727,9 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     // edge before curving forward (+z) across the shelf timber.
     const turnStart = bendStart(anchorY);
     const floorDrop = turnStart + ribbonBendRadius;
+    const turn = (length - turnStart) * 0.28;
+    const slope = ribbonFall * Math.asin(Math.min(length > ribbonLength ? 0.57 : 0.42,
+      (d.pageDepth * bulk + 0.022) / ((length - turnStart) * body.scale.y * 0.91)));
 
     for (let i = 0; i < count; i += 1) {
       const o = i * 3;
@@ -2614,6 +2752,24 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       let x = freeX;
       let y = freeY;
       let z = freeZ;
+      let twist = 0;
+      // A book turned onto its back lets the silk fall toward the velvet.
+      // Follow a circular arc into a straight tail, conserving its length.
+      if (slope > 0.0001 && drop > turnStart) {
+        const excess = drop - turnStart;
+        const a = slope * Math.min(1, excess / turn);
+        const radius = turn / slope;
+        const run = Math.max(0, excess - turn);
+        y = -turnStart - Math.sin(a) * radius - Math.cos(a) * run;
+        z -= body.scale.y * ((1 - Math.cos(a)) * radius + Math.sin(a) * run);
+        dYdT = -Math.cos(a);
+        dZdT -= body.scale.y * Math.sin(a);
+        twist = ribbonFall * freeTail * (length > ribbonLength ? -1.1 : 0.94);
+        const lift = bx * Math.sin(twist);
+        x += bx * (Math.cos(twist) - 1);
+        y -= lift * Math.sin(a);
+        z += lift * Math.cos(a) * body.scale.y;
+      }
       if (rest > 0.0005 && drop > turnStart) {
         const excess = drop - turnStart;
         const arcR = ribbonBendRadius;
@@ -2651,9 +2807,9 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       const dXdT = sinA * 2 * t * 0.36 * (1 - rest);
       // Wait: cross(tangent_down, +X) = (0, dZ, -dY) -> when hanging straight down (dY=-1, dZ=0), normal is (0, 0, +1)!
       // When lying flat forward on shelf (dY=0, dZ=+1), normal is (0, +1, 0) pointing straight up!
-      let nx = -dXdT * 0.35;
-      let ny = dZdT;
-      let nz = -dYdT;
+      let nx = -dXdT * 0.35 - Math.sin(twist) * body.scale.y;
+      let ny = dZdT * Math.cos(twist);
+      let nz = -dYdT * Math.cos(twist);
       const invLen = 1 / (Math.hypot(nx, ny, nz) || 1);
       normArr[o] = nx * invLen;
       normArr[o + 1] = ny * invLen;
@@ -2665,26 +2821,26 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   function updateRibbonGeometry(force = false) {
     const angle = lastRibbonAngle === 999 ? 0 : lastRibbonAngle;
-    if (!force && Math.abs(shelfRest - lastRibbonRest) < 0.001) return;
-    lastRibbonRest = shelfRest;
-    if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, shelfRest);
-    if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, shelfRest);
+    if (!force && Math.abs(ribbonRest - lastRibbonRest) < 0.001) return;
+    lastRibbonRest = ribbonRest;
+    if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, ribbonRest);
+    if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, ribbonRest);
   }
 
-  function setShelfRest(amount) {
+  function setShelfRest(amount, tuck = amount) {
     const next = clamp(amount, 0, 1);
-    if (Math.abs(next - shelfRest) < 0.001 && Math.abs(next - lastRibbonRest) < 0.001) return;
+    if (next === shelfRest && Math.abs(tuck - lastRibbonRest) < 0.001) return;
     shelfRest = next;
+    for (const face of [coverArt, spineArt, backArt]) face.userData.relief.rest.value = next;
+    ribbonRest = clamp(tuck, 0, 1);
     alignTrim();
-    updateRibbonGeometry(true);
+    updateRibbonGeometry();
   }
 
   function swayRibbon(angle) {
-    if (Math.abs(angle - lastRibbonAngle) < 0.0005 && Math.abs(shelfRest - lastRibbonRest) < 0.001) return;
+    if (Math.abs(angle - lastRibbonAngle) < 0.0005 && Math.abs(ribbonRest - lastRibbonRest) < 0.001) return;
     lastRibbonAngle = angle;
-    lastRibbonRest = shelfRest;
-    if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, shelfRest);
-    if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, shelfRest);
+    updateRibbonGeometry(true);
   }
   // Initialize ribbon in shelf-resting posture immediately so first shelf render has zero wood clipping.
   updateRibbonGeometry(true);
@@ -2722,7 +2878,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     releaseSwaps();
     clearLeaves();
     Object.values(targets).forEach((target) => target.dispose());
-    leaves.forEach((pivot) => pivot.userData.faces.forEach((face) => face.surface.geometry.dispose()));
+    leaves.forEach((pivot) => pivot.userData.faces.forEach((face) => face.mesh.geometry.dispose()));
+    rightPile?.mesh.geometry.dispose();
+    leftPile?.mesh.geometry.dispose();
+    guard?.mesh.geometry.dispose();
     ribbonGeo1.dispose();
     ribbonGeo2.dispose();
     claspStrapGeo.dispose();
@@ -2746,7 +2905,11 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     leaves,
     get pagePivots() { return leaves; },
     pageSurfaces,
-    pageGestureSurfaces: [...pageSurfaces, pageBlock],
+    pageGestureSurfaces: pageHits,
+    get gutterWidth() { return openGutter() * turning.scale.x; },
+    get stackDepth() {
+      return { left: fraction * .975 * d.pageDepth * bulk, right: (1 - fraction * .975) * d.pageDepth * bulk };
+    },
     hit,
     contactShadow,
     paperFace,
@@ -2758,13 +2921,52 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     flat: [],
     leafCount: 0,
     leafBase: 0,
+    shownSpread: 0,
+    batch: null,
     setOpacity,
+    setNeighbours({ left = 0, right = 0, leftHeight = 0, rightHeight = 0 }) {
+      spineArt.userData.relief.neighbours.value.set(left, right, leftHeight, rightHeight);
+    },
     setSpreadProgress,
     assignLeafSlots,
+    revealInsert,
+    insert: pocketCard,
+    hitsInsert(raycaster) {
+      return pocket.visible && pocketCard.visible &&
+        (raycaster.intersectObject(pocketCard, false).length > 0 || raycaster.intersectObject(pocketFace, false).length > 0);
+    },
     applyLook,
+    // In r165 an implicit scene.environment replaces envMapIntensity with
+    // the scene's global value. Bind the same PMREM explicitly to metals so
+    // polished / brushed / matte and the handling glint retain their gains.
+    setReflections(map) {
+      for (const material of [foilArt, spineFoilArt, backFoilArt, cornerMetalMaterial, foreEdgeMaterial, headTailEdgeMaterial]) {
+        material.envMap = map;
+      }
+    },
     showBackArt,
+    closeForShelf,
+    fanEdge(picture) {
+      return buildForeEdge({
+        body, dim: d, bulk, trim: body.scale.x, fore: foreEdge,
+        ends: headAndTail, leaves, pageBlock, picture
+      });
+    },
     repaint,
+    preparePickup() {
+      // One concealed face per idle turn, only on the book at rest in front.
+      if (!shown.back.base) {
+        repaintFace("back", faceSignatures(rig.data, "back"), {});
+        return true;
+      }
+      if (!shown.endpaper.base) {
+        repaintEndpaper(false, false);
+        return true;
+      }
+      return false;
+    },
     hiddenFaces,
+    previewScale,
     get paintedFaces() { return paintedFaces; },
     shaderVariants,
     stepSwaps,
@@ -2781,6 +2983,11 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     setLeafPage,
     setLeafShadows,
     setShelfRest,
+    layRibbon(amount) {
+      if (ribbonFall === amount) return;
+      ribbonFall = amount;
+      updateRibbonGeometry(true);
+    },
     swayRibbon,
     updateBand,
     get hasBand() { return Boolean(rig.data.structure?.band?.show || rig.data.structure?.clasp?.show); },

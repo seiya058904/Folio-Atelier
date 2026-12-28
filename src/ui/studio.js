@@ -2,6 +2,8 @@
 // Edits go through the store; the engine repaints the 3D book from the same
 // change event, so the model is always the thing you are looking at.
 
+import { artworkGroup } from "./artwork.js";
+import { bookplateEditor } from "./bookplate.js";
 import { FONTS, ensureFonts, getFont, onFontsLoaded } from "../data/fonts.js";
 import {
   BACK_MOTIFS,
@@ -25,8 +27,9 @@ import {
 import { t } from "../i18n.js";
 import { whenIdle } from "../motion.js";
 import { perf } from "../perf.js";
-import { addImage, bookImageIds, getImage, getImageBlob } from "../state/images.js";
-import { parseManuscript } from "../state/manuscript.js";
+import { addImage, getImage, readImage } from "../state/images.js";
+import { exportFolio } from "./archive.js";
+import { reviewManuscript } from "./manuscript.js";
 import {
   PAGE_TYPES,
   TRIMS,
@@ -35,8 +38,9 @@ import {
   applyPreset,
   createPage,
   layerText,
+  placeNewLines,
   secondFoilFor,
-  isStarterPage
+  insertManuscript
 } from "../state/schema.js";
 import { PAGE_INKS, PAGE_SIZE, pageFontRuns, paginate, paintPage } from "../textures/pages.js";
 import {
@@ -68,18 +72,23 @@ import {
   toggle
 } from "./controls.js";
 import { ICONS, busy, downloadBlob, h, icon, pickFile, toast } from "./dom.js";
+import { createReadingUi } from "./reader.js";
+import { canWrite, writeAlongside } from "./writer.js";
 import { coverThumbKey, drawCoverThumb, drawMotifGlyph } from "./thumbs.js";
+import { LAYER_NAMES } from "../state/placement.js";
+import { placementButton } from "./placement.js";
+import { paintingGroup, revealPainting } from "./fore-edge.js";
 
 const $ = (selector) => document.querySelector(selector);
 
 const TABS = [
-  { id: "design", label: "Design", view: "front" },
-  { id: "cover", label: "Cover", view: "front" },
-  { id: "spine", label: "Spine", view: "spine" },
-  { id: "back", label: "Back", view: "back" },
-  { id: "details", label: "Details", view: "details" },
-  { id: "structure", label: "Structure", view: "front" },
-  { id: "pages", label: "Pages", view: "pages" }
+  { id: "design", label: "Design", view: "front", path: "m2 14 1.7-7.2 6.1-4.3 3.7 3.7-4.3 6.1ZM2 14l4.4-4.4m-.3-1a1.2 1.2 0 1 1 2.4 0 1.2 1.2 0 1 1-2.4 0ZM9.8 2.5l1.4-1.4 3.7 3.7-1.4 1.4" },
+  { id: "cover", label: "Cover", view: "front", path: "M3 2h10v12H3zM5 2v12m2-9h4M8 7h2" },
+  { id: "spine", label: "Spine", view: "spine", path: "M5 2q3-1 6 0v12q-3-1-6 0ZM5 4h6m-6 7h6M8 6v3" },
+  { id: "back", label: "Back", view: "back", path: "M3 2h10v12H3zM11 2v12m-6-4h4m-4 2h2" },
+  { id: "details", label: "Details", view: "details", path: "M6.6 2.2c.6 4.3 1.1 5 5 6-3.9.9-4.4 1.8-5 5.8-.9-4-1.4-4.9-5.1-5.8 3.7-1 4.2-1.7 5.1-6Zm5.8-1v4m-2-2h4" },
+  { id: "structure", label: "Structure", view: "front", path: "m1.5 5 6.5-3.2L14.5 5 8 8.2Zm0 3L8 11.2 14.5 8m-13 3L8 14.2l6.5-3.2" },
+  { id: "pages", label: "Pages", view: "pages", path: "M8 4.5Q5 2.5 1.5 3v9q3.5-.5 6.5 1.5 3-2 6.5-1.5V3Q11 2.5 8 4.5Zm0 0v9" }
 ];
 
 const CLOTH_COLORS = [
@@ -108,11 +117,6 @@ const FINISHES = [
 // The second foil is stored as finish "foil" with `leaf: "second"`, so every
 // painter that knows foil keeps working; the control shows it as a finish.
 const finishOf = (element) => (element.finish === "foil" && element.leaf === "second" ? "foil2" : element.finish);
-const LAYER_NAMES = {
-  series: "Series line", title: "Title", subtitle: "Subtitle", author: "Author",
-  "spine-title": "Title", "spine-author": "Author", "spine-mark": "Head mark",
-  "back-blurb": "Blurb", "back-title": "Title", "back-author": "Author", "back-imprint": "Imprint"
-};
 const PAGE_LABEL = Object.fromEntries(PAGE_TYPES.map((type) => [type.id, type.label]));
 const pageTypeLabel = (type) => t(PAGE_LABEL[type] || "Page");
 
@@ -122,6 +126,9 @@ export function createStudioUi({ store, engine, audio }) {
   const panel = $("#studio");
   const tabsElement = $("#studio-tabs");
   const body = $("#studio-body");
+  body.addEventListener("focusin", ({ target }) => {
+    if (target.matches(".page-editor textarea")) target.dataset.caret = "";
+  });
   const titleElement = $("#studio-title");
   const saveStatus = $("#save-status");
   const undoButton = $("#undo");
@@ -142,7 +149,11 @@ export function createStudioUi({ store, engine, audio }) {
   let bookId = null;
   let tab = "design";
   let selectedPageId = null;
+  let pendingPage = null, writer = null;
   let studioPresetTheme = "all";
+  let allBindings = false;
+  let trayPosition = null;
+  let trayObserver;
   const openLayers = new Set();
 
   // Each tab is built once and then shown or hidden. A pane is rebuilt only
@@ -152,6 +163,7 @@ export function createStudioUi({ store, engine, audio }) {
   let buildingPane = null;
 
   const book = () => store.get(bookId);
+  const reading = createReadingUi({ book, engine });
 
   const markStale = (except = null) => panes.forEach((pane) => {
     if (pane.id !== except) pane.stale = true;
@@ -202,9 +214,9 @@ export function createStudioUi({ store, engine, audio }) {
         type: "button",
         role: "tab",
         id: `tab-${entry.id}`,
-        text: t(entry.label),
+        "aria-controls": "studio-body",
         onclick: () => setTab(entry.id)
-      })));
+      }, icon(entry.path), t(entry.label))));
     }
     tabsElement.querySelectorAll(".tab").forEach((button) => {
       const selected = button.id === `tab-${tab}`;
@@ -266,6 +278,7 @@ export function createStudioUi({ store, engine, audio }) {
   }, { passive: false });
 
   function setTab(next, { focusView = true } = {}) {
+    if (next !== "pages") pendingPage = null;
     setShareMenu(false);
     if (next !== "structure") engine.setCasePreview?.(false);
     if (next === tab && currentPane) {
@@ -297,9 +310,13 @@ export function createStudioUi({ store, engine, audio }) {
   function updateHeader() {
     const current = book();
     if (!current) return;
-    titleElement.textContent = current.title;
-    undoButton.disabled = !store.canUndo(bookId);
-    redoButton.disabled = !store.canRedo(bookId);
+    if (titleElement.textContent !== current.title) titleElement.textContent = current.title;
+    const edge = $("#view-painting");
+    const hidden = current.details.edge.painting === "none";
+    if (edge.hidden !== hidden) edge.hidden = hidden;
+    const canUndo = store.canUndo(bookId), canRedo = store.canRedo(bookId);
+    if (undoButton.disabled === canUndo) undoButton.disabled = !canUndo;
+    if (redoButton.disabled === canRedo) redoButton.disabled = !canRedo;
   }
 
   /* ---------------------------------------------------------------- */
@@ -643,7 +660,7 @@ export function createStudioUi({ store, engine, audio }) {
     let isOpen = openLayers.has(layerId);
 
     const preview = h("span", { class: "layer__preview" });
-    const details = h("div", { class: "layer", dataset: { open: String(isOpen) } });
+    const details = h("div", { class: "layer", dataset: { line: layerId, open: String(isOpen) } });
     const refreshSummary = () => {
       const value = layerText(book(), layer());
       preview.textContent = value || t("Empty");
@@ -693,11 +710,11 @@ export function createStudioUi({ store, engine, audio }) {
         row(
           slider({
             label: "Across", value: current.x, min: 0.04, max: 0.96, step: 0.005, detent: 0.5, format: percent,
-            onInput: (value) => edit(() => { layer().x = value; }, dirty, { key: key("x") })
+            onInput: (value) => edit(() => { layer().x = value; delete layer().autoPlace; }, dirty, { key: key("x") })
           }),
           slider({
             label: "Down", value: current.y, min: 0.04, max: 0.96, step: 0.005, detent: 0.5, format: percent,
-            onInput: (value) => edit(() => { layer().y = value; }, dirty, { key: key("y") })
+            onInput: (value) => edit(() => { layer().y = value; delete layer().autoPlace; }, dirty, { key: key("y") })
           }),
           slider({
             label: "Measure", value: current.width, min: 0.2, max: 0.92, step: 0.01, format: percent,
@@ -775,6 +792,15 @@ export function createStudioUi({ store, engine, audio }) {
         ),
         paired || null,
         placement,
+        removable && !isSpine ? h("button", {
+          type: "button", class: "link-button", text: t("Find space for this line"),
+          style: { justifySelf: "start" },
+          onclick: () => edit(() => {
+            layer().autoPlace = true;
+            layer().show = true;
+            placeNewLines(book(), face);
+          }, dirty, { rerender: true })
+        }) : null,
         ...finishControls(layer, dirty, `${face}-${layerId}`),
         removable ? h("button", {
           class: "link-button link-button--danger",
@@ -817,10 +843,18 @@ export function createStudioUi({ store, engine, audio }) {
           text: t("A new line"),
           show: true,
           vertical: false,
+          autoPlace: true,
           y: 0.5,
-          x: template.align === "left" ? template.x : 0.5
+          x: template.align === "center" ? 0.5 : template.x
         });
+        placeNewLines(book(), face);
       }, [face], { rerender: true });
+      const input = currentPane.element.querySelector(`[data-line="${id}"] input[type=text]`);
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.select();
+        input.scrollIntoView({ block: "center" });
+      }
     };
     return group("Lettering", hint,
       h("div", {}, current[face].texts.map((layer) => layerEditor(face, layer.id))),
@@ -862,12 +896,59 @@ export function createStudioUi({ store, engine, audio }) {
     });
 
     const themeNote = h("p", { class: "preset-theme-note preset-theme-note--studio" });
+    const stepTray = (direction) => {
+      presetTiles.scrollBy({
+        left: direction * presetTiles.clientWidth * 0.8,
+        behavior: tabMotion.matches ? "instant" : "smooth"
+      });
+    };
+    const previous = h("button", {
+      type: "button", class: "icon-button", "aria-label": t("Previous bindings"), onclick: () => stepTray(-1)
+    }, icon(ICONS.chevron));
+    const next = h("button", {
+      type: "button", class: "icon-button", "aria-label": t("More bindings"), onclick: () => stepTray(1)
+    }, icon(ICONS.chevron));
+    const expand = h("button", { type: "button", class: "link-button", onclick: () => {
+      allBindings = !allBindings;
+      layoutTray();
+    } });
+    const trayTools = h("div", { class: "tray-tools" }, themeNote, expand, previous, next);
+    const edges = () => {
+      previous.disabled = presetTiles.scrollLeft < 1;
+      next.disabled = presetTiles.scrollLeft + presetTiles.clientWidth >= presetTiles.scrollWidth - 1;
+    };
+    const layoutTray = () => {
+      const saved = trayPosition;
+      expand.textContent = t(allBindings ? "Compact view" : "View all");
+      previous.hidden = next.hidden = allBindings;
+      presetTiles.classList.toggle("is-tray", !allBindings);
+      requestAnimationFrame(() => {
+        if (!presetTiles.isConnected || allBindings || !presetTiles.clientWidth) return;
+        const active = presetTiles.querySelector('[aria-checked="true"]:not([hidden])');
+        presetTiles.scrollLeft = saved ?? (active ? active.offsetLeft - 6 : 0);
+        if (active && (active.offsetLeft < presetTiles.scrollLeft ||
+            active.offsetLeft + active.offsetWidth > presetTiles.scrollLeft + presetTiles.clientWidth)) {
+          presetTiles.scrollLeft = active.offsetLeft - 6;
+        }
+        edges();
+      });
+    };
+    presetTiles.addEventListener("scroll", () => {
+      if (!allBindings && presetTiles.clientWidth) {
+        trayPosition = presetTiles.scrollLeft;
+        edges();
+      }
+    }, { passive: true });
+    trayObserver?.disconnect();
+    trayObserver = new ResizeObserver(edges);
+    trayObserver.observe(presetTiles);
     const themeBar = h("div", {
       class: "preset-themes preset-themes--studio",
       role: "tablist",
       "aria-label": t("Binding themes")
     });
     const applyStudioTheme = (themeId) => {
+      if (studioPresetTheme !== themeId) trayPosition = null;
       studioPresetTheme = themeId;
       const entry = PRESET_THEMES.find((item) => item.id === themeId) || PRESET_THEMES[0];
       const filtered = entry.id !== "all";
@@ -884,6 +965,7 @@ export function createStudioUi({ store, engine, audio }) {
       const visible = [...presetTiles.querySelectorAll("[role='radio']:not([hidden])")];
       const entryPoint = visible.find((btn) => btn.getAttribute("aria-checked") === "true") || visible[0];
       visible.forEach((btn) => { btn.tabIndex = btn === entryPoint ? 0 : -1; });
+      layoutTray();
       refreshThumbs();
     };
     themeBar.replaceChildren(...PRESET_THEMES.map((entry) => h("button", {
@@ -947,14 +1029,14 @@ export function createStudioUi({ store, engine, audio }) {
     });
 
     return [
-      group("The book", "These words are shared by the cover, spine, back and title page.",
+      group("The book", null,
         sharedField("title", "Title", "Untitled", true),
-        sharedField("subtitle", "Subtitle", "Optional"),
-        row(sharedField("author", "Author", "Your name"), sharedField("series", "Series", "Optional"))
+        sharedField("author", "Author", "Your name"),
+        row(sharedField("subtitle", "Subtitle", "Optional"), sharedField("series", "Series", "Optional"))
       ),
-      group("Bindings", "A complete starting point: cloth, foil, layout and ornament. Your words and pages are kept.",
+      group("Bindings", "Changing the binding keeps your text and pages.",
         themeBar,
-        themeNote,
+        trayTools,
         presetTiles,
         presetSummary
       ),
@@ -1025,7 +1107,7 @@ export function createStudioUi({ store, engine, audio }) {
                 second: target.foil.second || secondFoilFor(foil.id)
               };
             }
-          }, ["foil"], { key: custom ? "foil-color" : null, rerender: !custom })
+          }, ["foil", "pages"], { key: custom ? "foil-color" : null, rerender: !custom })
         }),
         row(
           slider({
@@ -1088,30 +1170,23 @@ export function createStudioUi({ store, engine, audio }) {
     ];
   }
 
+  function arrange(face) {
+    return placementButton(face, { book, store, engine, audio, refresh() {
+      if (!book()) return;
+      markStale(tab);
+      renderBody();
+      if (document.querySelector("#interrupt").hidden) currentPane.element.querySelector(".place-board")?.focus({ preventScroll: true });
+    } });
+  }
+
   function coverTab() {
     const current = book();
     const layoutOptions = Object.entries(LAYOUTS).map(([id, layout]) => ({ id, label: layout.label }));
 
-    const image = current.front.image;
-    const thumb = h("span", { class: "upload__thumb" });
-    if (image?.id) {
-      const show = () => {
-        const element = getImage(image.id, show);
-        if (element) thumb.style.backgroundImage = `url("${element.src}")`;
-      };
-      show();
-    }
-    const chooseImage = async (event) => {
-      const id = await chooseBookImage(event.currentTarget);
-      if (!id) return;
-      const apply = (volume) => {
-        volume.front.image = { id, mode: volume.front.image?.mode || "full", opacity: 1, treatment: "none", zoom: 1, focusX: 0.5, focusY: 0.5 };
-      };
-      if (book() === current) edit(() => apply(current), ["front"], { rerender: true });
-      else store.update(current.id, apply, { dirty: ["front"] });
-    };
-
+    const ornament = group("Ornament", null, ...motifEditor("front"));
     return [
+      arrange("front"),
+      artworkGroup({ book, edit, store, chooseBookImage, finishControls, ornament }),
       group("Layout", "How the title, ornament and names sit on the board.",
         tiles({
           label: "Cover layout",
@@ -1124,51 +1199,7 @@ export function createStudioUi({ store, engine, audio }) {
       group("Border", null, ...borderEditor("front")),
       onlayGroup(),
       sealGroup(),
-      group("Ornament", null, ...motifEditor("front")),
-      group("Artwork", "Use your own picture as the whole cover or as an inset plate. Foil and print sit on top.",
-        h("div", { class: "upload" },
-          image ? thumb : null,
-          h("button", { class: "link-button", type: "button", text: t(image ? "Replace image" : "Upload an image"), onclick: chooseImage }),
-          image ? h("button", {
-            class: "link-button link-button--danger", type: "button", text: t("Remove"),
-            onclick: () => edit(() => { book().front.image = null; }, ["front"], { rerender: true })
-          }) : null
-        ),
-        image ? row(
-          segmented({
-            label: "Placement", value: image.mode,
-            options: [{ id: "full", label: "Full cover" }, { id: "plate", label: "Plate" }],
-            onChange: (value) => edit(() => { book().front.image.mode = value; }, ["front"])
-          }),
-          slider({
-            label: "Strength", value: image.opacity ?? 1, min: 0.1, max: 1, step: 0.01, format: percent,
-            onInput: (value) => edit(() => { book().front.image.opacity = value; }, ["front"], { key: "front-image-opacity" })
-          })
-        ) : null,
-        image ? segmented({
-          label: "Printed as", value: image.treatment || "none",
-          options: [
-            { id: "none", label: "Photograph" }, { id: "duotone", label: "Duotone" },
-            { id: "halftone", label: "Halftone" }, { id: "engraving", label: "Engraving" }
-          ],
-          onChange: (value) => edit(() => { book().front.image.treatment = value; }, ["front"])
-        }) : null,
-        // Framing: enlarge the picture and choose which part of it shows.
-        image ? row(
-          slider({
-            label: "Zoom", value: image.zoom ?? 1, min: 1, max: 3, step: 0.01, format: percent,
-            onInput: (value) => edit(() => { book().front.image.zoom = value; }, ["front"], { key: "front-image-zoom" })
-          }),
-          slider({
-            label: "Across", value: image.focusX ?? 0.5, min: 0, max: 1, step: 0.01, format: percent,
-            onInput: (value) => edit(() => { book().front.image.focusX = value; }, ["front"], { key: "front-image-x" })
-          }),
-          slider({
-            label: "Down", value: image.focusY ?? 0.5, min: 0, max: 1, step: 0.01, format: percent,
-            onInput: (value) => edit(() => { book().front.image.focusY = value; }, ["front"], { key: "front-image-y" })
-          })
-        ) : null
-      ),
+      ornament,
       letteringGroup("front", "Each line can use the book's shared words or its own text.")
     ];
   }
@@ -1268,10 +1299,10 @@ export function createStudioUi({ store, engine, audio }) {
       const flat = paginate(current);
       const plateIds = [...new Set(flat.map((entry) => entry.page?.image).filter(Boolean))];
       if (plateIds.length) {
-        await Promise.all(plateIds.map((id) => new Promise((resolve) => {
-          if (getImage(id, resolve)) resolve();
-          else setTimeout(resolve, 2500);
-        })));
+        await Promise.race([
+          Promise.all(plateIds.map(readImage)),
+          new Promise((resolve) => setTimeout(resolve, 2500))
+        ]);
       }
       if (plateIds.some((id) => !getImage(id))) throw new Error("Missing plate");
       const width = PAGE_SIZE.width * 2;
@@ -1298,25 +1329,8 @@ export function createStudioUi({ store, engine, audio }) {
   }
 
   function shareFolio() {
-    share("Exporting…", async () => {
-      const current = deepClone(book());
-      if (!current) return;
-      const images = {};
-      for (const id of bookImageIds(current)) {
-        const blob = await getImageBlob(id).catch(() => null);
-        if (!blob) throw new Error("Missing book image");
-        images[id] = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result);
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(blob);
-        });
-      }
-      const payload = { format: "folio-atelier", version: 1, exportedAt: new Date().toISOString(), book: current, images };
-      const name = fileName(".folio", current);
-      downloadBlob(new Blob([JSON.stringify(payload)], { type: "application/json" }), name);
-      toast(t("Exported {name}.folio", { name: name.replace(/\.folio$/, "") }));
-    });
+    const current = book();
+    if (current) exportFolio([current]);
   }
 
   function setShareMenu(open) {
@@ -1373,10 +1387,16 @@ export function createStudioUi({ store, engine, audio }) {
         slider({
           label: "Height", value: current.height, min: 0.1, max: 0.9, step: 0.01, format: percent,
           onInput: (value) => change((target) => { target.height = value; }, "onlay-height")
+        })
+      ) : null,
+      current.show ? row(
+        slider({
+          label: "Across", value: current.x, min: 0.1, max: 0.9, step: 0.01, detent: 0.5, format: percent,
+          onInput: (value) => change((target) => { target.x = value; }, "onlay-x")
         }),
         slider({
-          label: "Position", value: 1 - current.y, min: 0.1, max: 0.9, step: 0.01, format: percent,
-          onInput: (value) => change((target) => { target.y = 1 - value; }, "onlay-y")
+          label: "Down", value: current.y, min: 0.1, max: 0.9, step: 0.01, detent: 0.5, format: percent,
+          onInput: (value) => change((target) => { target.y = value; }, "onlay-y")
         })
       ) : null
     );
@@ -1453,11 +1473,12 @@ export function createStudioUi({ store, engine, audio }) {
         current.structure.pocket.show ? toggle({
           label: "Insert card", value: current.structure.pocket.card !== false,
           onChange: (value) => {
-            change((target) => { target.pocket.card = value; });
+            change((target) => { target.pocket.card = value; }, null, true);
             engine.setReadingOpen(true);
             engine.focusView("pages");
           }
         }) : null,
+        bookplateEditor({ book, change, thumb }),
         toggle({
           label: "Slipcase", value: current.structure.slipcase.show,
           onChange: (value) => {
@@ -1533,6 +1554,7 @@ export function createStudioUi({ store, engine, audio }) {
     const badge = () => book().back.badge;
     const badgeStyle = current.back.badge?.style || "none";
     return [
+      arrange("back"),
       blurb() ? group("Blurb", "A few lines for the back board.",
         textArea({
           label: "Text", value: blurb().text, placeholder: "What is this book, and who is it for?",
@@ -1645,6 +1667,7 @@ export function createStudioUi({ store, engine, audio }) {
         }),
         edgeColour
       ),
+      paintingGroup({ book, edit, store, chooseBookImage, showEdge, reveal }),
       group("Corner pieces", "Metal corners in the book's foil, on the two outer corners of each board.",
         segmented({
           label: "Corners", value: current.details.corners.style, options: CORNER_STYLES,
@@ -1766,10 +1789,50 @@ export function createStudioUi({ store, engine, audio }) {
     if (index >= 0) engine.goToPage(index);
   }
 
+  // Wait for the revised pagination, not a duration guessed from the
+  // book's size. The old spread cannot decide which new page is active.
+  function onPagination() {
+    if (writer) return writer.follow();
+    if (!pendingPage || tab !== "pages") return;
+    const id = pendingPage;
+    if (!engine.pagination.some((entry) => entry.source === id)) return;
+    pendingPage = null;
+    if (selectedPageId === id) jumpToPage(id);
+  }
+
+  function revealEditor() {
+    const editor = currentPane?.element.querySelector(".page-editor");
+    if (!editor || tab !== "pages") return;
+    const adjust = editor.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    body.scrollTop += adjust - 12;
+  }
+
+  function openWriter(page) {
+    if (writer || engine.mode !== "detail" || !engine.available) return;
+    pendingPage = null;
+    const volume = book();
+    const at = currentPane.element.querySelector(".page-editor textarea[data-caret]")?.selectionEnd || 0;
+    writer = writeAlongside({ engine, store, volume, page, at, onFinish(id, caret) {
+      writer = null;
+      if (!engine.available || store.frozen || book() !== volume) return;
+      selectedPageId = id;
+      renderBody();
+      revealEditor();
+      const area = currentPane.element.querySelector(".page-editor textarea");
+      if (area) {
+        area.dataset.caret = "";
+        area.setSelectionRange(caret, caret);
+      }
+      currentPane.element.querySelector(".open-writer")?.focus({ preventScroll: true });
+    } });
+  }
+
   function selectPage(pageId, { jump = true } = {}) {
+    pendingPage = null;
     selectedPageId = pageId;
     renderBody({ keepScroll: true });
     if (jump) jumpToPage(pageId);
+    revealEditor();
   }
 
   function pageEditor(page) {
@@ -1921,7 +1984,9 @@ export function createStudioUi({ store, engine, audio }) {
     }
     return h("div", { class: "page-editor" },
       h("div", { class: "page-editor__head" },
-        h("h3", { class: "group__title", text: pageTypeLabel(page.type) })
+        h("h3", { class: "group__title", text: pageTypeLabel(page.type) }),
+        canWrite(page) ? h("button", { class: "link-button open-writer", type: "button",
+          text: t("Writing desk"), onclick: () => openWriter(page) }) : null
       ),
       fields
     );
@@ -1929,7 +1994,7 @@ export function createStudioUi({ store, engine, audio }) {
 
   function refreshPageItem(pageId) {
     const page = book()?.pages.find((candidate) => candidate.id === pageId);
-    const element = body.querySelector(`[data-page="${pageId}"] .page-item__text`);
+    const element = body.querySelector(`[data-page="${CSS.escape(pageId)}"] .page-item__text`);
     if (page && element) element.textContent = pageSummary(page);
   }
 
@@ -1982,13 +2047,14 @@ export function createStudioUi({ store, engine, audio }) {
             class: "mini-button", type: "button", "aria-label": t("Duplicate page"), title: t("Duplicate page"),
             onclick: () => {
               const copy = { ...deepClone(page), id: uid("pg") };
-              selectedPageId = copy.id;
+              pendingPage = selectedPageId = copy.id;
               edit(() => { book().pages.splice(index + 1, 0, copy); }, ["pages"], { rerender: true });
             }
           }, icon(ICONS.copy)),
           h("button", {
             class: "mini-button", type: "button", "aria-label": t("Delete page"), title: t("Delete page"), disabled: current.pages.length <= 1,
             onclick: () => {
+              if (pendingPage === page.id) pendingPage = null;
               if (selectedPageId === page.id) selectedPageId = null;
               edit(() => { book().pages.splice(index, 1); }, ["pages"], { rerender: true });
             }
@@ -2040,53 +2106,24 @@ export function createStudioUi({ store, engine, audio }) {
     const addPage = (type) => {
       const page = createPage(type);
       const at = selected ? current.pages.indexOf(selected) + 1 : current.pages.length;
-      selectedPageId = page.id;
+      pendingPage = selectedPageId = page.id;
       edit(() => { book().pages.splice(at, 0, page); }, ["pages"], { rerender: true });
-      setTimeout(() => jumpToPage(page.id), 260);
+      revealEditor();
     };
 
-    /*
-     * A manuscript becomes pages: parts, chapters, and any opening text as a
-     * body page. The starter chapters of a new book make way for it;
-     * otherwise it goes before the colophon. One edit, so one undo.
-     */
     const importManuscript = async () => {
       const file = await pickFile(manuscriptInput);
-      if (!file) return;
-      if (file.size > 4_000_000) {
-        toast(t("That manuscript is too large to import (4 MB at most)."));
-        return;
-      }
-      let parsed = null;
-      try {
-        parsed = parseManuscript(await file.text(), { name: file.name });
-      } catch (error) {
-        parsed = null;
-      }
-      const sections = parsed?.sections || [];
-      if (!sections.length) {
-        toast(t("No text was found in that file."));
-        return;
-      }
-      const pages = sections.map((section) => {
-        if (section.kind === "part") return createPage("part", { title: section.title, text: section.text });
-        if (section.kind === "body") return createPage("body", { heading: "", text: section.text });
-        return createPage("chapter", { title: section.title, text: section.text });
-      });
-      selectedPageId = pages.find((page) => page.type === "chapter")?.id || pages[0].id;
-      const untitled = !book().title || book().title === t("Untitled");
-      edit(() => {
-        const list = book().pages;
-        const starters = list.filter(isStarterPage);
-        let at = starters.length ? list.indexOf(starters[0]) : list.length;
-        if (!starters.length && list[list.length - 1]?.type === "colophon") at = list.length - 1;
-        starters.forEach((page) => list.splice(list.indexOf(page), 1));
-        list.splice(Math.min(at, list.length), 0, ...pages);
-        if (parsed.title && untitled) book().title = parsed.title;
-      }, parsed.title && untitled ? ["pages", "meta"] : ["pages"], { rerender: true });
-      const chapters = pages.filter((page) => page.type === "chapter").length;
+      if (!file || book() !== current || !engine.available || store.frozen) return;
+      const parsed = await reviewManuscript(file, "Insert pages");
+      if (!parsed || book() !== current || !engine.available || store.frozen) return;
+      const takeTitle = parsed.title && (!current.title || current.title === t("Untitled"));
+      edit((volume) => {
+        pendingPage = selectedPageId = insertManuscript(volume, parsed.sections);
+        if (takeTitle) volume.title = parsed.title;
+      }, takeTitle ? ["pages", "meta"] : ["pages"], { rerender: true });
+      revealEditor();
+      const chapters = parsed.sections.filter((section) => section.kind === "chapter").length;
       toast(t(chapters === 1 ? "Imported “{name}”: 1 chapter." : "Imported “{name}”: {count} chapters.", { name: file.name, count: chapters }));
-      setTimeout(() => jumpToPage(selectedPageId), 260);
     };
 
     return [
@@ -2267,10 +2304,21 @@ export function createStudioUi({ store, engine, audio }) {
     const pane = paneFor(tab);
     const scroll = currentPane === pane ? body.scrollTop : pane.scroll;
     const focus = captureFocus();
+    const listTop = tab === "pages" && keepScroll ? pane.element.querySelector(".page-list")?.scrollTop : 0;
     const before = currentPane === pane && keepScroll ? listPositions(pane.element) : null;
     buildPane(pane);
     activate(pane);
     body.scrollTop = keepScroll ? scroll : 0;
+    if (tab === "pages") {
+      const list = pane.element.querySelector(".page-list");
+      if (list) list.scrollTop = listTop || 0;
+      const row = list?.querySelector('[aria-current="true"]');
+      if (row) {
+        const { top, bottom } = row.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        if (top < bounds.top || bottom > bounds.bottom) list.scrollTop += top - bounds.top - list.clientHeight / 3;
+      }
+    }
     restoreFocus(focus);
     if (before) glideList(pane.element, before);
     updateHeader();
@@ -2327,6 +2375,8 @@ export function createStudioUi({ store, engine, audio }) {
 
   let followQueued = false;
   function renderPageState(state) {
+    if (engine.readingMode && state.open) reading.update(state);
+    readerBar.classList.toggle("is-shut", !state.open);
     previousPage.disabled = state.locked || state.spread === 0;
     nextPage.disabled = state.locked || state.spread >= state.spreads - 1;
     toggleBook.textContent = t(state.open ? "Close book" : "Open book");
@@ -2343,12 +2393,14 @@ export function createStudioUi({ store, engine, audio }) {
     const entry = state.right || state.left;
     pageLabel.textContent = entry ? entry.label : t("End of the book");
     const numbers = [state.leftIndex, state.rightIndex].filter((index) => index >= 0).map((index) => index + 1);
-    pageCounter.textContent = numbers.length
+    pageCounter.textContent = engine.readingMode && numbers.length
+      ? numbers.join("–") + " / " + state.pages
+      : numbers.length
       ? t(numbers.length > 1 ? "Pages {range} of {count}" : "Page {range} of {count}", { range: numbers.join("–"), count: state.pages })
       : t("{count} pages", { count: state.pages });
 
     // Keep the page list in step with what the book is showing.
-    if (tab === "pages") {
+    if (tab === "pages" && !pendingPage && !writer && !engine.readingMode) {
       const visible = [state.right?.source, state.left?.source].filter(Boolean);
       if (visible.length && !visible.includes(selectedPageId)) {
         selectedPageId = visible[0];
@@ -2357,7 +2409,7 @@ export function createStudioUi({ store, engine, audio }) {
           followQueued = true;
           whenIdle(() => {
             followQueued = false;
-            if (tab === "pages" && book()) renderBody({ keepScroll: true });
+            if (tab === "pages" && book() && !writer && !pendingPage) renderBody({ keepScroll: true });
           }, 240);
         }
       }
@@ -2372,10 +2424,10 @@ export function createStudioUi({ store, engine, audio }) {
   function syncStudioChrome() {
     const inDetail = Boolean(bookId);
     const inPhoto = inDetail && engine.photoMode;
-    const inReading = inDetail && engine.readingMode && !inPhoto;
+    const inReading = inDetail && (engine.readingMode || engine.enteringReader) && !inPhoto;
     const panelActive = inDetail && !inPhoto && !inReading;
     const stageActive = inDetail && !inPhoto && !inReading;
-    const readerActive = inDetail && !inPhoto;
+    const readerActive = inDetail && !inPhoto && !engine.enteringReader;
 
     panel.inert = !panelActive;
     panel.setAttribute("aria-hidden", String(!panelActive));
@@ -2387,16 +2439,29 @@ export function createStudioUi({ store, engine, audio }) {
     readerBar.setAttribute("aria-hidden", String(!readerActive));
   }
 
+  let editorPending = false;
   function show(target) {
     bookId = target.id;
+    pendingPage = null;
     tab = "design";
+    studioPresetTheme = "all";
+    trayPosition = null;
     selectedPageId = null;
     openLayers.clear();
     setShareMenu(false);
     syncStudioChrome();
     showSaved();
+    updateHeader();
     renderView(engine.view || "front");
     renderRoom(engine.room);
+    // When going straight to the reader, don't build or paint the gallery
+    // until the workbench is actually needed.
+    editorPending = engine.enteringReader;
+    if (!editorPending) buildWorkbench();
+  }
+
+  function buildWorkbench() {
+    editorPending = false;
     panes.forEach((pane) => {
       pane.stale = true;
       pane.scroll = 0;
@@ -2406,6 +2471,8 @@ export function createStudioUi({ store, engine, audio }) {
   }
 
   function hide() {
+    editorPending = false;
+    pendingPage = null;
     setShareMenu(false);
     // Move focus out before the panel is hidden from assistive technology.
     if (panel.contains(document.activeElement) || readerBar.contains(document.activeElement) || stageBar?.contains(document.activeElement)) {
@@ -2445,13 +2512,13 @@ export function createStudioUi({ store, engine, audio }) {
 
   // Three resting heights, as shares of the screen: a peek, half, and nearly
   // all of it for writing. The book is reframed above it as it moves.
-  const SHEET_STOPS = [0.36, 0.5, 0.86];
+  const SHEET_STOPS = [0.28, 0.44, 0.86];
   const grabber = $("#studio-grabber");
   const sheetHeader = panel.querySelector(".studio__header");
   const experienceElement = $("#experience");
   const narrowView = () => engine.sheetLayout;
-  const sheetDrag = { pointerId: null, startY: 0, from: 0.5, share: 0.5, moved: false, samples: [], swallowClick: false };
-  let sheetStop = 0.5;
+  let sheetStop = SHEET_STOPS[1];
+  const sheetDrag = { pointerId: null, startY: 0, from: sheetStop, share: sheetStop, moved: false, samples: [], swallowClick: false };
 
   function setSheet(share, immediate = false) {
     sheetDrag.share = share;
@@ -2518,9 +2585,10 @@ export function createStudioUi({ store, engine, audio }) {
   });
   grabber.addEventListener("click", () => {
     if (sheetDrag.swallowClick) return;
-    sheetStop = sheetStop >= 0.86 ? 0.5 : 0.86;
+    sheetStop = sheetStop >= SHEET_STOPS[2] ? SHEET_STOPS[1] : SHEET_STOPS[2];
     setSheet(sheetStop);
   });
+  setSheet(sheetStop, true);
 
   // Subtle top scroll hairline shadow when studio panel body scrolls.
   const updateBodyScroll = () => body.classList.toggle("is-scrolled", body.scrollTop > 4);
@@ -2969,6 +3037,8 @@ export function createStudioUi({ store, engine, audio }) {
     }
   }, true);
 
+  const reveal = (event) => revealPainting({ engine, book, audio, fileName, trigger: event.currentTarget });
+  $("#view-painting").addEventListener("click", reveal);
   closeButton.addEventListener("click", () => engine.closeDetail());
   undoButton.addEventListener("click", () => store.step(bookId, -1));
   redoButton.addEventListener("click", () => store.step(bookId, 1));
@@ -3020,12 +3090,14 @@ export function createStudioUi({ store, engine, audio }) {
   readingButton.addEventListener("click", () => engine.setReadingMode(!engine.readingMode));
 
   /** Reading mode on or off: the button says how to leave, and the panel leaves the tab order. */
-  function renderReading(on) {
+  function renderReading(on, returning = false) {
+    reading.display(on);
+    if (!on && !returning && editorPending && bookId && !engine.enteringReader) buildWorkbench();
     readingLabel.textContent = t(on ? "Leave reading" : "Read");
     readingButton.setAttribute("aria-pressed", String(on));
     syncStudioChrome();
     if (on) setShareMenu(false);
-    if (on && panel.contains(document.activeElement)) readingButton.focus({ preventScroll: true });
+    if (on && (editorPending || panel.contains(document.activeElement))) readingButton.focus({ preventScroll: true });
   }
   $("#reset-view").addEventListener("click", () => engine.resetView());
 
@@ -3039,7 +3111,8 @@ export function createStudioUi({ store, engine, audio }) {
   });
 
   window.addEventListener("keydown", (event) => {
-    if (!bookId || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+    if (!bookId || engine.readingMode || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+    if (document.querySelector("dialog[open]")) return;
     const target = event.target;
     // Leave native undo alone while the caret is in a text field.
     if (target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(target.tagName) && target.type !== "range") return;
@@ -3051,16 +3124,17 @@ export function createStudioUi({ store, engine, audio }) {
     if (changed.id !== bookId) return;
     updateHeader();
     if (restored) {
+      pendingPage = null;
       markStale();
       renderBody({ keepScroll: true });
       refreshThumbsSoon();
     }
   });
   onFontsLoaded(refreshThumbsSoon);
-  store.on("history", ({ id }) => { if (id === bookId) updateHeader(); });
   store.on("saving", ({ book: saving }) => {
-    if (saving.id !== bookId) return;
+    if (saving.id !== bookId || saveStatus.dataset.state === "saving") return;
     saveStatus.textContent = t("Saving…");
+    saveStatus.dataset.state = "saving";
   });
   /** The resting status: saved, or plainly not, when the browser keeps nothing. */
   function showSaved(detail = false) {
@@ -3069,20 +3143,18 @@ export function createStudioUi({ store, engine, audio }) {
       saveStatus.dataset.state = "error";
       return;
     }
-    saveStatus.textContent = t(detail ? "Saved to this browser" : "Saved");
-    saveStatus.dataset.state = "ok";
+    const status = store.saveStatus(bookId);
+    saveStatus.textContent = t(status === "error" ? "Not saved — storage is unavailable" :
+      status === "saving" ? "Saving…" : detail ? "Saved to this browser" : "Saved");
+    saveStatus.dataset.state = status === "saved" ? "ok" : status;
   }
 
   store.on("saved", ({ book: saved }) => {
     if (saved.id !== bookId) return;
     showSaved(true);
   });
-  store.on("save-state", ({ ok }) => {
-    if (ok) showSaved(true);
-    else {
-      saveStatus.textContent = t("Not saved — storage is unavailable");
-      saveStatus.dataset.state = "error";
-    }
+  store.on("save-state", ({ id }) => {
+    if (id === bookId) showSaved(true);
   });
 
   /** Redraw everything that carries words, after the language changes. */
@@ -3108,10 +3180,15 @@ export function createStudioUi({ store, engine, audio }) {
     hide,
     relocalize,
     renderPageState,
+    onPagination,
+    deskAction: reading.handle,
+    showPassage: reading.showPassage,
+    readPlain: reading.readPlain,
+    detachReader: reading.detach,
     renderReading,
     renderPhotoMode,
     renderView,
     renderRoom,
-    focus: () => closeButton.focus({ preventScroll: true })
+    focus: () => { if (!editorPending) closeButton.focus({ preventScroll: true }); }
   };
 }

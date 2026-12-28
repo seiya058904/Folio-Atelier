@@ -173,5 +173,8 @@ with sync_playwright() as p:
         assert not result['sweep']['perf']['paints'].get('back') and result['backReady']
         assert result['pages']['contentsRows'] == 32 and result['pages']['linksAgree']
         assert result['pages']['reflowMatchesCold']
-        assert result['spread'].startswith("PAGES ") and not result['afterClose']['active']
+        # Changing the counter's typography must not affect the test. Six
+        # turns should show a specific spread, with the real total.
+        assert result['spread'].casefold() == f"pages 12–13 of {result['pages']['count']}"
+        assert not result['afterClose']['active']
         assert result['mobile']['body'] == result['mobile']['window'] and result['mobile']['importVisible']

@@ -14,7 +14,12 @@ export function h(tag, props = {}, ...children) {
     if (key === "class") element.className = value;
     else if (key === "text") element.textContent = value;
     else if (key === "dataset") Object.assign(element.dataset, value);
-    else if (key === "style") Object.assign(element.style, value);
+    else if (key === "style") {
+      for (const [property, setting] of Object.entries(value)) {
+        if (property.startsWith("--")) element.style.setProperty(property, setting);
+        else element.style[property] = setting;
+      }
+    }
     else if (key.startsWith("on") && typeof value === "function") {
       element.addEventListener(key.slice(2).toLowerCase(), value);
     } else if (key in element && key !== "list" && key !== "form") {
@@ -50,6 +55,8 @@ export function icon(paths, className = "") {
 }
 
 export const ICONS = {
+  undo: "M6 4 3 7l3 3M3.2 7H9a3.5 3.5 0 0 1 0 7H7",
+  redo: "m10 4 3 3-3 3M12.8 7H7a3.5 3.5 0 0 0 0 7h2",
   chevron: "m6 3.5 4.5 4.5L6 12.5",
   up: "M8 12.5v-9M4.5 7 8 3.5 11.5 7",
   down: "M8 3.5v9M4.5 9 8 12.5 11.5 9",
@@ -139,6 +146,8 @@ export function pickFile(input) {
  * Returns a function that lifts it again.
  */
 export function interrupt({ title, text, action = null, onAction = null }) {
+  // The save lock takes precedence over the temporary drawing surface.
+  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   const element = document.querySelector("#interrupt");
   if (!element) return () => {};
   element.querySelector("#interrupt-title").textContent = title;
@@ -154,6 +163,7 @@ export function interrupt({ title, text, action = null, onAction = null }) {
     if (element.hidden) return;
     element.classList.add("is-leaving");
     setTimeout(() => {
+      if (!element.classList.contains("is-leaving")) return;
       element.hidden = true;
       element.classList.remove("is-leaving");
     }, 320);

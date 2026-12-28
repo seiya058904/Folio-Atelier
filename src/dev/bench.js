@@ -2,6 +2,8 @@
 // with synthetic input and leaves the numbers in `window.__bench`.
 // Run it with `?bench&lang=en&quality=high` (add `=gpu` to include GPU time).
 
+import { t } from "../i18n.js";
+
 const raf = () => new Promise((resolve) => requestAnimationFrame(resolve));
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const round = (value) => Math.round(value * 10) / 10;
@@ -22,7 +24,7 @@ const visible = (element) => element && element.offsetParent !== null;
 
 function field(label) {
   return [...document.querySelectorAll("#studio-body .field")]
-    .find((candidate) => visible(candidate) && candidate.querySelector(".field__label")?.textContent === label);
+    .find((candidate) => visible(candidate) && candidate.querySelector(".field__label")?.textContent === t(label));
 }
 
 async function until(test, timeout = 8000) {
@@ -34,6 +36,9 @@ async function until(test, timeout = 8000) {
 }
 
 export async function runBench({ store, engine }) {
+  if (store.persistent || store.books.length || store.readError) {
+    throw new Error("bench: an empty temporary shelf is required");
+  }
   const perf = window.__folioPerf;
   const result = { at: new Date().toISOString(), quality: engine.quality };
   const gl = document.querySelector("#scene").getContext("webgl2");
@@ -90,16 +95,11 @@ export async function runBench({ store, engine }) {
     return { sync: round(sync), toFrame: round(toFrame) };
   };
 
-  // A book to work on.
-  if (!store.books.length) {
-    document.querySelector("#create-first").click();
-    await wait(300);
-    document.querySelector("#new-book-name").value = "Bench";
-    document.querySelector("#new-book-form button[type=submit]").click();
-  } else {
-    result.shelfIdleFrames2s = await idle(2000);
-    engine.openDetail();
-  }
+  // Only ever operate on the synthetic volume.
+  document.querySelector("#create-first").click();
+  await wait(300);
+  document.querySelector("#new-book-name").value = "Bench";
+  document.querySelector("#new-book-form button[type=submit]").click();
   await until(() => engine.mode === "detail");
   await wait(1500);
 
@@ -164,7 +164,7 @@ export async function runBench({ store, engine }) {
   await tab("pages");
   await wait(700);
   const chapter = [...document.querySelectorAll("#studio-body .page-item")]
-    .find((item) => visible(item) && /Chapter opener/.test(item.textContent));
+    .find((item) => visible(item) && item.querySelector(".page-item__type")?.textContent === t("Chapter opener"));
   chapter?.querySelector(".page-item__main").click();
   await wait(900);
   const area = [...document.querySelectorAll("#studio-body textarea")].find(visible);
@@ -238,7 +238,7 @@ export async function runBench({ store, engine }) {
     if (index % 14 === 0) engine.navigate(index < 100 ? 1 : -1);
   });
   await wait(900);
-  result.shelfIdleFrames2s = result.shelfIdleFrames2s ?? await idle(2000);
+  result.shelfIdleFrames2s = await idle(2000);
   window.__bench = result;
   const out = document.createElement("pre");
   out.id = "bench-result";

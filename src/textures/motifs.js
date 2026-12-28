@@ -6,6 +6,68 @@ import { engrave, hasAccent } from "./engravings.js";
 
 const TAU = Math.PI * 2;
 
+// White-on-black artwork is a die, not a picture pasted over the binding.
+// Convert luminance to coverage once. Every painter, including the relief
+// map and secondary metal, supplies its own ink at its own resolution.
+const plates = new Map();
+const plateFallback = { crane: "moon", camellia: "rose", mariner: "compass" };
+let tinted;
+
+export async function preparePlates() {
+  await Promise.all(Object.keys(plateFallback).map(async (key) => {
+    const image = new Image();
+    image.src = new URL(`../../assets/${key}.webp`, import.meta.url);
+    try {
+      await image.decode();
+      plates.set(key, image);
+    } catch {
+      // A missing illustration must not prevent access to the library.
+    }
+  }));
+}
+
+function printPlate(ctx, key, { cx, cy, size, color, alpha }) {
+  let mask = plates.get(key);
+  if (!mask) {
+    DRAW[plateFallback[key]](ctx, cx, cy, size, alpha ?? 0.9);
+    return;
+  }
+  if (mask instanceof Image) {
+    const sheet = document.createElement("canvas");
+    sheet.width = mask.naturalWidth;
+    sheet.height = mask.naturalHeight;
+    const proof = sheet.getContext("2d", { willReadFrequently: true });
+    proof.drawImage(mask, 0, 0);
+    const pixels = proof.getImageData(0, 0, sheet.width, sheet.height);
+    const { data } = pixels;
+    for (let i = 0; i < data.length; i += 4) {
+      data[i + 3] = (data[i] - 12) * 1.1;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+    }
+    proof.putImageData(pixels, 0, 0);
+    mask = sheet;
+    plates.set(key, mask);
+  }
+  const edge = size * 2;
+  if (color === "#ffffff") {
+    ctx.drawImage(mask, cx - size, cy - size, edge, edge);
+    return;
+  }
+  // One reusable tile. Keep tiny glyphs and spine marks cheap.
+  const m = ctx.getTransform();
+  const side = Math.min(mask.width, Math.max(16, Math.ceil(edge * Math.hypot(m.a, m.b))));
+  tinted ??= document.createElement("canvas").getContext("2d");
+  if (tinted.canvas.width < side || tinted.canvas.height < side) {
+    tinted.canvas.width = tinted.canvas.height = side;
+  }
+  tinted.globalCompositeOperation = "copy";
+  tinted.drawImage(mask, 0, 0, side, side);
+  tinted.globalCompositeOperation = "source-in";
+  tinted.fillStyle = color;
+  tinted.fillRect(0, 0, side, side);
+  ctx.drawImage(tinted.canvas, 0, 0, side, side, cx - size, cy - size, edge, edge);
+}
+
 function line(ctx, x1, y1, x2, y2) {
   ctx.beginPath();
   ctx.moveTo(x1, y1);
@@ -1252,7 +1314,7 @@ const DRAW = {
   }
 };
 
-export const hasMotif = (key) => Object.hasOwn(DRAW, key) || hasAccent(key);
+export const hasMotif = (key) => Object.hasOwn(DRAW, key) || Object.hasOwn(plateFallback, key) || hasAccent(key);
 
 /**
  * @param {CanvasRenderingContext2D} ctx
@@ -1274,7 +1336,8 @@ export function drawMotif(ctx, key, options) {
     ctx.rotate(options.angle * Math.PI / 180);
     ctx.translate(-options.cx, -options.cy);
   }
-  if (hasAccent(key)) engrave(ctx, key, options);
+  if (Object.hasOwn(plateFallback, key)) printPlate(ctx, key, options);
+  else if (hasAccent(key)) engrave(ctx, key, options);
   else DRAW[key](ctx, options.cx, options.cy, options.size, alpha, options);
   ctx.restore();
 }

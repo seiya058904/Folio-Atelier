@@ -1,28 +1,59 @@
 // The shelf interface: empty state, selection read-out, navigation markers,
 // the "begin a book" dialog, and duplicate / delete / export / import.
 
-import { PRESETS, PRESET_THEMES, getFoil, getPreset } from "../data/presets.js";
+import { PRESETS, PRESET_THEMES, SPECIMENS, getFoil, getPreset } from "../data/presets.js";
 import { ensureFonts } from "../data/fonts.js";
 import { getLang, t } from "../i18n.js";
-import { bookImageIds, getImageBlob, restoreImage } from "../state/images.js";
+import { exportFolio, importFolio } from "./archive.js";
+import { isManuscript } from "../state/manuscript.js";
+import { manuscriptTitle, reviewManuscript } from "./manuscript.js";
+import { favoriteLabel, jackets, toggleFavorite } from "./catalog.js";
+import { previewEditions } from "./editions.js";
+import { forgetTrail, readTrail } from "../state/reading.js";
+import { benchmarkShelf } from "../state/storage.js";
 import {
   bindingLabel,
   coverFontRuns,
   createBook,
   duplicateBook,
-  normalizeBook
+  insertManuscript,
+  trimScale
 } from "../state/schema.js";
 import { whenIdle } from "../motion.js";
-import { pad, uid } from "../util.js";
+import { pad } from "../util.js";
 import { segmented, toggle, wireThemeKeys } from "./controls.js";
-import { busy, clearNotice, confirmDialog, downloadBlob, h, notice, pickFile, toast } from "./dom.js";
+import { clearNotice, confirmDialog, h, notice, pickFile, toast } from "./dom.js";
 import { drawCoverThumb } from "./thumbs.js";
 
 const $ = (selector) => document.querySelector(selector);
+const ROOM_KEY = "folio-atelier-room";
+const PLACE_KEY = "folio-atelier-selection";
+export function readLastBook() {
+  try { return localStorage.getItem(PLACE_KEY); } catch (error) { return null; }
+}
 
-export function createLibraryUi({ store, engine, audio }) {
+export function readRoom() {
+  try { return JSON.parse(localStorage.getItem(ROOM_KEY)) || {}; } catch (error) { return {}; }
+}
+
+export function rememberRoom(room) {
+  try { localStorage.setItem(ROOM_KEY, JSON.stringify(room)); } catch (error) { /* private mode */ }
+}
+
+export function rememberBook(id) {
+  try { localStorage.setItem(PLACE_KEY, id); } catch (error) { /* private mode */ }
+}
+
+export function createLibraryUi({ store, engine, audio, openCatalog }) {
   const emptyState = $("#empty-state");
   const browseUi = $("#browse-ui");
+  const shelfTools = $("#shelf-tools");
+  const readButton = $("#read-volume");
+  const volumeOptions = $("#volume-options");
+  const favorite = $("#favorite-book");
+  const volumeActions = $("#volume-actions");
+  const backupTip = $("#backup-tip");
+  const noticeLine = $("#notice");
   const counter = $("#counter");
   const selectionTitle = $("#selection-title");
   const selectionNote = $("#selection-note");
@@ -38,26 +69,112 @@ export function createLibraryUi({ store, engine, audio }) {
   const authorInput = $("#new-book-author");
   const presetGrid = $("#new-book-presets");
   const presetThemes = $("#new-book-themes");
-  const presetThemeNote = $("#new-book-theme-note");
+  const coverProof = $("#new-book-proof");
+  const proofIndex = $("#new-book-index");
+  const proofLabel = $("#new-book-binding");
   const presetNote = $("#new-book-note");
   const presetSwatches = $("#new-book-swatches");
   const presetTags = $("#new-book-tags");
   const importInput = $("#import-file");
 
   let chosenPreset = PRESETS[0].id;
+  let manuscript = null;
+  let specimenIndex = 0;
   let activeTheme = "all";
   let thumbTimer = 0;
 
   /* ----- shelf read-out ----- */
 
   let currentMarker = null;
+  let lastBook = readLastBook();
+
+  function renderSpecimen() {
+    const preset = SPECIMENS[specimenIndex];
+    engine.showSpecimen(preset);
+    $("#specimen-name").textContent = preset.specimen[getLang()];
+    $("#specimen-craft").textContent = t(preset.note);
+    $("#specimen-choice").setAttribute("aria-label", t("Read a sample of {title}", { title: preset.specimen[getLang()] }));
+  }
+
+  function present(direction = 0) {
+    if (store.books.length || dialog.open) return;
+    if (direction) {
+      audio.playCue("navigate");
+      specimenIndex = (specimenIndex + direction + SPECIMENS.length) % SPECIMENS.length;
+      renderSpecimen();
+    } else {
+      setPresetTheme("all");
+      choosePreset(SPECIMENS[specimenIndex].id);
+      openNewBookDialog();
+    }
+  }
+
+  // A small index of the actual bindings. Hovering doesn't move the room
+  // or change the book that will open on the next visit.
+  const proof = h("span", { class: "marker-proof", hidden: true, "aria-hidden": "true" });
+  markers.after(proof);
+  const previews = jackets(proof);
+  let proofTimer = 0;
+  function hideProof() {
+    clearTimeout(proofTimer);
+    previews.clear();
+    proof.hidden = true;
+  }
+  function showProof(marker) {
+    if (!marker?.classList.contains("marker")) return;
+    clearTimeout(proofTimer);
+    proofTimer = setTimeout(() => {
+      if (browseUi.inert || !marker.isConnected || !marker.offsetWidth || document.querySelector("dialog[open]")) return;
+      const n = Number(marker.dataset.index);
+      const book = store.books[n];
+      if (!book) return;
+      const { place, favorite } = readTrail(book.id);
+      const resume = place?.index > 0 && book.pages.some((page) => page.id === place.source);
+      const position = resume ? Math.min(100, Math.round((place.index + 1) / place.total * 100)) : 0;
+      const jacket = h("span", { class: "catalog-cover", style: {
+        backgroundColor: book.material.color, "--page": position + "%"
+      } });
+      previews.clear();
+      proof.replaceChildren(jacket, h("span", { class: "marker-info" },
+        h("small", { text: [pad(n + 1) + " / " + pad(store.books.length), position && position + "%", favorite && "★"].filter(Boolean).join("  ·  ") }),
+        h("strong", { text: book.title }),
+        h("span", { text: book.author || bindingLabel(book) })
+      ));
+      proof.hidden = false;
+      const box = marker.getBoundingClientRect();
+      const shift = markers.parentElement.getBoundingClientRect().right - box.x - (box.width + proof.offsetWidth) / 2;
+      proof.style.right = Math.round(Math.max(0, shift)) + "px";
+      previews.show(jacket, book);
+    }, proof.hidden ? 180 : 45);
+  }
+  markers.addEventListener("pointerover", (event) => {
+    if (event.pointerType !== "touch" && !event.buttons) showProof(event.target);
+  });
+  markers.addEventListener("focusin", (event) => {
+    if (event.target.matches(":focus-visible")) showProof(event.target);
+  });
+  for (const event of ["pointerleave", "focusout", "pointerdown"]) markers.addEventListener(event, hideProof);
+  markers.addEventListener("scroll", () => {
+    hideProof();
+    const focused = markers.querySelector(":focus-visible");
+    if (focused) showProof(focused);
+  });
+  window.addEventListener("resize", hideProof);
+  document.addEventListener("keydown", (event) => { if (event.key === "Escape") hideProof(); });
 
   function renderMarkers() {
+    hideProof();
     currentMarker = null;
     markers.replaceChildren(...store.books.map((book, index) => h("button", {
       class: "marker",
       type: "button",
       role: "tab",
+      dataset: { index },
+      style: {
+        "--cloth": book.material.binding === "full" ? book.material.color : book.material.second || book.material.color,
+        "--foil": book.foil.color, "--trim": Math.round(trimScale(book) * 14) + "px",
+        "--bulk": Math.round(book.structure.bulk * 3 + 7) + "px"
+      },
       "aria-label": t("Select {title}", { title: book.title }),
       "aria-selected": "false",
       tabIndex: -1,
@@ -71,21 +188,41 @@ export function createLibraryUi({ store, engine, audio }) {
     const book = store.books[index];
     const empty = count === 0;
     emptyState.hidden = !empty;
+    $("#experience").classList.toggle("is-empty", empty);
+    if (empty) renderSpecimen();
     browseUi.hidden = empty;
+    shelfTools.hidden = empty;
+    for (const name of ["covers", "spines"]) {
+      $(`#layout-${name}`).setAttribute("aria-pressed", String(name === engine.room.layout));
+    }
     libraryCount.textContent = empty
       ? t("An empty shelf")
       : t(count === 1 ? "1 volume on your shelf" : "{n} volumes on your shelf", { n: count });
     bindingLabelElement.textContent = book ? bindingLabel(book) : " ";
     if (!book) return;
+    // Keep the volume, not its position: reordering and import can move it.
+    if (lastBook !== book.id) {
+      lastBook = book.id;
+      if (store.persistent) rememberBook(lastBook);
+    }
     counter.textContent = `${pad(index + 1)} / ${pad(count)}`;
     selectionTitle.textContent = book.title;
-    const pages = book.pages.length;
     selectionNote.textContent = [
       book.author ? t("by {author}", { author: book.author }) : null,
-      bindingLabel(book),
-      t(pages === 1 ? "1 page template" : "{n} page templates", { n: pages })
+      bindingLabel(book)
     ].filter(Boolean).join("  ·  ");
+    const { place, favorite: treasured } = readTrail(book.id);
+    selectionTitle.classList.toggle("is-favorite", treasured);
+    favorite.setAttribute("aria-pressed", String(treasured));
+    favorite.textContent = favoriteLabel(treasured);
+    const resume = place && place.index > 0 && book.pages.some((page) => page.id === place.source);
+    readButton.querySelector("span").textContent = t(resume ? "Resume" : "Read");
+    readButton.setAttribute("aria-label", t(resume ? "Resume {title}" : "Read {title}", { title: book.title }));
+    const position = resume ? (place.index + 1) / place.total : 0;
+    readButton.classList.toggle("has-place", Boolean(resume));
+    readButton.style.setProperty("--fraction", String(Math.min(position, 1)));
     inspectButton.setAttribute("aria-label", t("Open {title} in the atelier", { title: book.title }));
+    previousButton.hidden = nextButton.hidden = markers.hidden = count === 1;
     previousButton.disabled = index <= 0;
     nextButton.disabled = index >= count - 1;
     const marker = markers.children[index];
@@ -134,6 +271,27 @@ export function createLibraryUi({ store, engine, audio }) {
 
   function paintThumb(canvas) {
     drawCoverThumb(canvas, sampleBook(canvas.dataset.preset));
+  }
+
+  // The large impression always carries the actual text and grain which
+  // will be bound. Only the gallery below uses sample names on empty fields.
+  function draftBook() {
+    const book = createBook({
+      presetId: chosenPreset,
+      title: nameInput.value.trim() || t("Untitled"),
+      author: authorInput.value
+    });
+    book.seed = sheetSeed;
+    return book;
+  }
+
+  let proofRequest = 0;
+  function printProof() {
+    if (!dialog.open || proofRequest) return;
+    proofRequest = requestAnimationFrame(() => {
+      proofRequest = 0;
+      if (dialog.open) drawCoverThumb(coverProof, draftBook(), printProof);
+    });
   }
 
   let thumbsQueued = false;
@@ -185,7 +343,10 @@ export function createLibraryUi({ store, engine, audio }) {
     thumbFonts = true;
     const samples = PRESETS.map((preset) => sampleBook(preset.id));
     ensureFonts(samples.flatMap(coverFontRuns)).then((loaded) => {
-      if (loaded) queuePresetThumbs();
+      if (loaded) {
+        printProof();
+        queuePresetThumbs();
+      }
     });
   }
 
@@ -206,6 +367,10 @@ export function createLibraryUi({ store, engine, audio }) {
   function choosePreset(id) {
     const preset = getPreset(id);
     chosenPreset = preset.id;
+    proofIndex.textContent = `${pad(PRESETS.indexOf(preset) + 1)} / ${pad(PRESETS.length)}`;
+    proofLabel.textContent = t(preset.label);
+    coverProof.parentElement.dataset.rounded = String(preset.structure?.corners === "rounded");
+    printProof();
     presetGrid.querySelectorAll("[role='radio']").forEach((button) => {
       const checked = button.dataset.value === chosenPreset;
       button.setAttribute("aria-checked", String(checked));
@@ -235,7 +400,6 @@ export function createLibraryUi({ store, engine, audio }) {
       button.setAttribute("aria-selected", String(selected));
       button.tabIndex = selected ? 0 : -1;
     });
-    if (presetThemeNote) presetThemeNote.textContent = t(theme.subtitle);
     const filtered = theme.id !== "all";
     presetGrid.dataset.filtered = String(filtered);
     let firstVisible = null;
@@ -247,7 +411,15 @@ export function createLibraryUi({ store, engine, audio }) {
       if (visible && button.dataset.value === chosenPreset) chosenVisible = true;
     });
     if (!chosenVisible && firstVisible) choosePreset(firstVisible);
-    if (dialog.open) refreshSamples();
+    if (dialog.open) {
+      revealPreset();
+      refreshSamples();
+    }
+  }
+
+  function revealPreset() {
+    const tile = presetGrid.querySelector('[aria-checked="true"]');
+    if (tile) presetGrid.scrollTop = Math.max(0, tile.offsetTop - 10);
   }
 
   function buildThemeTabs() {
@@ -260,6 +432,7 @@ export function createLibraryUi({ store, engine, audio }) {
       "aria-selected": String(theme.id === activeTheme),
       tabIndex: theme.id === activeTheme ? 0 : -1,
       text: t(theme.label),
+      title: t(theme.subtitle),
       onclick: () => {
         audio.playCue("tap");
         setPresetTheme(theme.id);
@@ -298,7 +471,7 @@ export function createLibraryUi({ store, engine, audio }) {
       const buttons = [...presetGrid.querySelectorAll("[role='radio']")].filter((b) => !b.hidden);
       const index = buttons.indexOf(document.activeElement);
       if (index < 0) return;
-      // Measure real computed CSS Grid column count (6 desktop, 4 filtered/tablet, 3 mobile).
+      // Measure the actual columns, including narrow and filtered galleries.
       let cols = 1;
       const firstTop = buttons[0]?.offsetTop ?? 0;
       for (let i = 1; i < buttons.length; i += 1) {
@@ -314,41 +487,60 @@ export function createLibraryUi({ store, engine, audio }) {
     });
   }
 
-  function openNewBookDialog() {
+  function openNewBookDialog(source = null) {
     if (engine.mode !== "hero" || dialog.open) return;
     audio.unlock();
-    nameInput.value = "";
+    manuscript = source?.parsed;
+    nameInput.value = manuscript ? manuscriptTitle(source.file, manuscript) : "";
+    $("#new-book-title").textContent = t(manuscript ? "Bind a manuscript" : "Begin a book");
     choosePreset(chosenPreset);
     dialog.returnValue = "cancel";
+    const touch = matchMedia("(pointer: coarse)").matches;
+    // A software keyboard would conceal most of the gallery on arrival.
+    const first = touch ? $("#new-book-cancel") : nameInput;
+    first.setAttribute("autofocus", "");
     dialog.showModal();
+    first.removeAttribute("autofocus");
+    revealPreset();
+    printProof();
     engine.prepareFirstBook();
     clearTimeout(thumbsRetry);
-    if (!thumbsQueued) refreshSamples();
+    if (!thumbsQueued || manuscript) refreshSamples();
     else scheduleThumbs();
     loadThumbFonts();
-    nameInput.focus();
+    if (!touch) nameInput.focus({ preventScroll: true });
   }
 
   function createFromDialog() {
-    const book = createBook({
-      presetId: chosenPreset,
-      title: nameInput.value.trim() || t("Untitled"),
-      author: authorInput.value
-    });
-    book.seed = sheetSeed;
-    addToShelf(book, { open: true });
+    const volume = draftBook();
+    if (manuscript) insertManuscript(volume, manuscript.sections, { fresh: true });
+    addToShelf(volume, { open: true });
   }
 
   /** Put a book on the shelf next to the current one and select it. */
-  function addToShelf(book, { open = false, from = null } = {}) {
+  function addToShelf(book, { open = false, read = false, from = null } = {}) {
     const index = store.books.length ? engine.selectedIndex + 1 : 0;
-    store.add(book, index);
+    if (!store.add(book, index)) return null;
     engine.addBook(book, index, { from });
     refresh();
     engine.select(index);
     renderSelection();
-    if (open) setTimeout(() => engine.openDetail(inspectButton), 620);
+    if (open || read) setTimeout(() => {
+      if (store.books[engine.selectedIndex] === book && !document.querySelector("dialog[open]") && engine.available) {
+        engine.openDetail(read ? readButton : inspectButton, { read });
+      }
+    }, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 620);
     return book;
+  }
+
+  function samples() {
+    if (engine.mode !== "hero" || store.frozen || !engine.available || document.querySelector("dialog[open]")) return;
+    audio.unlock();
+    engine.prepareFirstBook();
+    previewEditions(specimenIndex, store.books, (edition) => {
+      if (store.frozen || !engine.available || engine.mode !== "hero") return;
+      addToShelf(edition, { read: true });
+    });
   }
 
   /* ----- duplicate / delete ----- */
@@ -357,63 +549,46 @@ export function createLibraryUi({ store, engine, audio }) {
     const book = store.books[engine.selectedIndex];
     if (!book || engine.mode !== "hero") return;
     const copy = addToShelf(duplicateBook(book), { from: book.id });
-    toast(t("Made a copy: {title}", { title: copy.title }));
+    if (copy) toast(t("Made a copy: {title}", { title: copy.title }));
   }
 
   async function deleteSelected() {
     const book = store.books[engine.selectedIndex];
     if (!book || engine.mode !== "hero") return;
+    const { clips, marks } = readTrail(book.id);
     const confirmed = await confirmDialog({
       title: t("Delete this book?"),
-      text: t("“{title}” will be removed from your shelf, with its cover and all of its pages. This cannot be undone.", { title: book.title }),
+      text: t(clips.length || marks.length
+        ? "“{title}” will be deleted with all its pages, bookmarks and notes. This cannot be undone."
+        : "“{title}” will be removed from your shelf, with its cover and all of its pages. This cannot be undone.", { title: book.title }),
       accept: t("Delete book")
     });
     if (!confirmed) return;
-    engine.removeBook(book.id);
-    store.remove(book.id);
-    refresh();
-    toast(t("Deleted “{title}”.", { title: book.title }));
+    try {
+      if (!await store.remove(book.id)) return;
+      forgetTrail(book.id);
+      refresh();
+      toast(t("Deleted “{title}”.", { title: book.title }));
+    } catch (error) {
+      toast(t("Could not delete this book. It remains on your shelf."));
+    }
   }
 
   /* ----- export / import ----- */
 
-  const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-
-  /** A book and the pictures it uses, as data URLs. */
-  async function packImages(book) {
-    const images = {};
-    for (const id of bookImageIds(book)) {
-      const blob = await getImageBlob(id).catch(() => null);
-      if (blob) images[id] = await blobToDataUrl(blob);
-    }
-    return images;
-  }
-
-  async function exportSelected() {
+  function exportSelected() {
     const book = store.books[engine.selectedIndex];
-    if (!book) return;
-    const images = await packImages(book);
-    const payload = { format: "folio-atelier", version: 1, exportedAt: new Date().toISOString(), book, images };
-    const name = (book.title || "book").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "book";
-    downloadBlob(new Blob([JSON.stringify(payload)], { type: "application/json" }), `${name}.folio`);
-    toast(t("Exported {name}.folio", { name }));
+    if (book) exportFolio([book]);
   }
 
-  /** The whole library in one file: every book, its pictures and the room. */
   async function exportLibrary() {
-    if (!store.books.length) return;
-    const books = [];
-    for (const book of store.books) books.push({ book, images: await packImages(book) });
-    const payload = { format: "folio-atelier-library", version: 3, exportedAt: new Date().toISOString(), room: engine.room, books };
-    downloadBlob(new Blob([JSON.stringify(payload)], { type: "application/json" }), "folio-library.folio");
-    toast(t("Exported {count} books.", { count: books.length }));
-    writeBackup({ at: Date.now() });
-    renderNotices();
+    const complete = await exportFolio(store.books, {
+      room: engine.room, selection: engine.selectedIndex, incomplete: Boolean(store.readError)
+    });
+    if (complete) {
+      writeBackup({ at: Date.now() });
+      renderNotices();
+    }
   }
 
   /* ----- notices: books not being kept, a backup worth making ----- */
@@ -437,18 +612,38 @@ export function createLibraryUi({ store, engine, audio }) {
     }
   }
 
+  function showBackupTip(on) {
+    if (backupTip.hidden) return;
+    backupTip.setAttribute("aria-expanded", String(on));
+    noticeLine.classList.toggle("is-unfolded", on);
+    if (on) noticeLine.querySelector("button")?.focus({ preventScroll: true });
+  }
+
+  backupTip.addEventListener("click", () => showBackupTip(backupTip.getAttribute("aria-expanded") !== "true"));
+
   function renderNotices() {
+    if (store.hasFailedSaves) {
+      notice("unsaved", {
+        tone: "error",
+        text: t("Some books have unsaved changes. Retry or export a copy before leaving."),
+        actions: [
+          { label: t("Try again"), onClick: () => store.retry() },
+          { label: t("Export all"), onClick: exportLibrary }
+        ]
+      });
+    } else clearNotice("unsaved");
     if (store.readError) {
       notice("library", {
         tone: "error",
-        text: t("Your library could not be read. Nothing is lost yet: reload to try again."),
+        text: t("Some books could not be read. Their original files are unchanged."),
         actions: [{ label: t("Reload"), onClick: () => location.reload() }]
       });
     }
     if (!store.persistent) {
       notice("storage", {
         tone: "warn",
-        text: t("This browser is not letting the atelier save. Books made now last until the tab closes; export them to keep them."),
+        text: benchmarkShelf ? t("Performance test on a temporary shelf.")
+          : t("This browser is not letting the atelier save. Books made now last until the tab closes; export them to keep them."),
         actions: store.books.length ? [{ label: t("Export all"), onClick: exportLibrary }] : []
       });
       return;
@@ -461,9 +656,12 @@ export function createLibraryUi({ store, engine, audio }) {
     const due = books.length && !store.readError && edited > (backup.at || 0)
       && Date.now() - since > BACKUP_AFTER && Date.now() > (backup.snooze || 0);
     if (!due) {
+      showBackupTip(false);
+      backupTip.hidden = true;
       clearNotice("backup");
       return;
     }
+    backupTip.hidden = false;
     notice("backup", {
       tone: "quiet",
       text: backup.at
@@ -475,239 +673,60 @@ export function createLibraryUi({ store, engine, audio }) {
           label: t("Not now"),
           onClick: () => {
             writeBackup({ snooze: Date.now() + 3 * DAY });
-            clearNotice("backup");
+            renderNotices();
           }
         }
       ]
     });
   }
 
-  async function importBook(event) {
+  async function importBook() {
     if (engine.mode !== "hero") return;
-    const button = event?.currentTarget;
     const file = await pickFile(importInput);
-    if (!file) return;
-    const done = busy(button);
-    try {
-      const payload = JSON.parse(await file.text());
-      if (payload?.format === "folio-atelier-library" && Array.isArray(payload.books)) {
-        let count = 0;
-        for (const entry of payload.books) {
-          const book = await unpackBook(entry?.book, entry?.images);
-          if (book) {
-            addToShelf(book);
-            count += 1;
-          }
-        }
-        if (!count) throw new Error("no books");
-        if (payload.room) {
-          engine.setRoom(payload.room);
-          saveRoom();
-        }
-        toast(t("Imported {count} books.", { count }));
-        return;
+    if (!file || store.frozen || engine.mode !== "hero") return;
+    if (isManuscript(file.name)) {
+      const parsed = await reviewManuscript(file, "Choose binding");
+      if (!parsed || store.frozen || !engine.available) return;
+      if (!store.books.length) {
+        setPresetTheme("all");
+        choosePreset(SPECIMENS[specimenIndex].id);
       }
-      const source = payload?.format === "folio-atelier" ? payload.book : payload;
-      const book = await unpackBook(source, payload.images);
-      if (!book) throw new Error("not a book");
-      addToShelf(book);
-      toast(t("Imported “{title}”.", { title: book.title }));
-    } catch (error) {
-      toast(t("That file is not a Folio Atelier book."));
-    } finally {
-      done();
+      openNewBookDialog({ file, parsed });
+      return;
     }
-  }
-
-  /** Validate an imported book and restore its pictures under fresh ids. */
-  async function unpackBook(source, images = {}) {
-    const book = normalizeBook(source);
-    if (!book) return null;
-    // Imported books get a fresh identity so they never overwrite an existing one.
-    book.id = uid("book");
-    book.createdAt = Date.now();
-    const remap = new Map();
-    for (const [id, dataUrl] of Object.entries(images || {})) {
-      if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) continue;
-      const blob = await (await fetch(dataUrl)).blob();
-      const nextId = uid("img");
-      await restoreImage(nextId, blob);
-      remap.set(id, nextId);
+    const imported = await importFolio(file, store, engine);
+    if (!imported) return;
+    const { books, room, index, selected } = imported;
+    engine.addVolumes(index, books.length);
+    if (room) {
+      engine.setRoom(room);
+      saveRoom();
     }
-    if (book.front.image?.id) {
-      if (remap.has(book.front.image.id)) book.front.image.id = remap.get(book.front.image.id);
-      else book.front.image = null;
-    }
-    book.pages.forEach((page) => {
-      if (page.image) page.image = remap.get(page.image) || null;
-    });
-    return book;
-  }
-
-  /* ----- find a book: by title, author, series or words inside ----- */
-
-  // Type to find; the shelf glides to each result as it is chosen with the
-  // arrow keys, Enter keeps it, Escape goes back to where the reader was.
-  const finder = $("#finder");
-  const finderInput = $("#finder-input");
-  const finderResults = $("#finder-results");
-  const finderEmpty = $("#finder-empty");
-  const findButton = $("#find-book");
-  const finderThumbs = new Map(); // book id -> { stamp, canvas }
-  let finderMatches = [];
-  let finderActive = 0;
-  let finderTimer = 0;
-  let finderFrom = -1;
-
-  const fold = (text) => String(text || "").toLowerCase();
-  const pageWords = (page) => [page.title, page.heading, page.text, page.caption, page.attribution, page.imprint]
-    .filter(Boolean).join("\n");
-
-  function searchBooks(query) {
-    const needle = fold(query.trim());
-    if (!needle) return [];
-    const found = [];
-    store.books.forEach((book, index) => {
-      const title = fold(book.title);
-      let score = title.startsWith(needle) ? 100 : title.includes(needle) ? 80 : 0;
-      let snippet = null;
-      if (!score && [book.author, book.subtitle, book.series].some((field) => fold(field).includes(needle))) score = 60;
-      if (!score) {
-        for (const page of book.pages) {
-          const words = pageWords(page);
-          const at = fold(words).indexOf(needle);
-          if (at >= 0) {
-            score = 30;
-            snippet = { words, at };
-            break;
-          }
-        }
-      }
-      if (score) found.push({ book, index, score, snippet });
-    });
-    return found.sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 8);
-  }
-
-  /** `text` with the first `needle` marked. */
-  function marked(text, needle) {
-    const at = fold(text).indexOf(fold(needle));
-    if (!needle || at < 0) return [text];
-    return [text.slice(0, at), h("mark", { text: text.slice(at, at + needle.length) }), text.slice(at + needle.length)];
-  }
-
-  function finderThumb(book) {
-    const stamp = book.updatedAt || book.createdAt || 0;
-    let entry = finderThumbs.get(book.id);
-    if (!entry || entry.stamp !== stamp) {
-      const canvas = h("canvas", { width: 60, height: 90, "aria-hidden": "true" });
-      drawCoverThumb(canvas, book);
-      entry = { stamp, canvas };
-      finderThumbs.set(book.id, entry);
-    }
-    return entry.canvas;
-  }
-
-  function renderFinder() {
-    const query = finderInput.value;
-    finderMatches = searchBooks(query);
-    finderActive = 0;
-    finderResults.replaceChildren(...finderMatches.map((match, position) => {
-      const { book, snippet } = match;
-      let meta;
-      if (snippet) {
-        const start = Math.max(0, snippet.at - 24);
-        const piece = snippet.words.slice(start, snippet.at + query.trim().length + 44).replace(/\s+/g, " ");
-        meta = [t("In the text"), " · ", start > 0 ? "…" : "", ...marked(piece, query.trim()), "…"];
-      } else {
-        meta = [...marked([book.author, bindingLabel(book)].filter(Boolean).join("  ·  "), query.trim())];
-      }
-      return h("li", {
-        class: "finder__result",
-        id: `finder-option-${position}`,
-        role: "option",
-        "aria-selected": String(position === 0),
-        style: { animationDelay: `calc(var(--stagger) * ${(position * 0.3).toFixed(2)})` },
-        onpointerenter: () => setFinderActive(position, false),
-        onclick: () => chooseFinder(position)
-      },
-        finderThumb(book),
-        h("div", {},
-          h("div", { class: "finder__title" }, ...marked(book.title, snippet ? "" : query.trim())),
-          h("div", { class: "finder__meta" }, ...meta)
-        ));
-    }));
-    finderInput.setAttribute("aria-activedescendant", finderMatches.length ? "finder-option-0" : "");
-    finderEmpty.hidden = Boolean(finderMatches.length) || !query.trim();
-    finderEmpty.textContent = t("No book on the shelf matches “{query}”.", { query: query.trim() });
-  }
-
-  function setFinderActive(position, preview = true) {
-    if (!finderMatches.length) return;
-    finderActive = (position + finderMatches.length) % finderMatches.length;
-    finderResults.querySelectorAll("[role='option']").forEach((option, index) => {
-      option.setAttribute("aria-selected", String(index === finderActive));
-      if (index === finderActive) option.scrollIntoView({ block: "nearest" });
-    });
-    finderInput.setAttribute("aria-activedescendant", `finder-option-${finderActive}`);
-    // The shelf glides to the book under consideration.
-    if (preview) engine.select(finderMatches[finderActive].index);
-  }
-
-  function chooseFinder(position) {
-    const match = finderMatches[position];
-    if (!match) return;
-    finderFrom = -1;
-    closeFinder();
-    engine.select(match.index, findButton);
+    refresh();
+    engine.select(index + selected);
     renderSelection();
   }
 
+  /* ----- the catalogue ----- */
+
+  const findButton = $("#find-book");
   function openFinder() {
-    if (engine.mode !== "hero" || !store.books.length || !finder.hidden) return;
+    if (engine.mode !== "hero" || !store.books.length || store.frozen || !engine.available) return;
     setRoomPanel(false);
-    finderFrom = engine.selectedIndex;
-    finder.classList.remove("is-leaving");
-    finder.hidden = false;
-    findButton.setAttribute("aria-expanded", "true");
-    finderInput.value = "";
-    renderFinder();
-    finderInput.focus({ preventScroll: true });
+    const from = engine.selectedIndex;
+    openCatalog({
+      from,
+      samples,
+      preview: (index) => engine.select(index, findButton),
+      onFavorite: renderSelection,
+      onChoose: (match, read) => {
+        engine.select(match.index, findButton);
+        renderSelection();
+        if (read) engine.openDetail(findButton, { read, passage: match.hit });
+      }
+    });
   }
-
-  function closeFinder({ restore = false, refocus = true } = {}) {
-    if (finder.hidden || finder.classList.contains("is-leaving")) return;
-    if (restore && finderFrom >= 0 && finderFrom !== engine.selectedIndex) engine.select(finderFrom);
-    finderFrom = -1;
-    findButton.setAttribute("aria-expanded", "false");
-    finder.classList.add("is-leaving");
-    setTimeout(() => {
-      finder.hidden = true;
-      finder.classList.remove("is-leaving");
-    }, 180);
-    if (refocus) findButton.focus({ preventScroll: true });
-  }
-
-  finderInput.addEventListener("input", () => {
-    clearTimeout(finderTimer);
-    finderTimer = setTimeout(renderFinder, 60);
-  });
-  finderInput.addEventListener("keydown", (event) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      setFinderActive(finderActive + (event.key === "ArrowDown" ? 1 : -1));
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      chooseFinder(finderActive);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closeFinder({ restore: true });
-    }
-  });
-  findButton.addEventListener("click", () => (finder.hidden ? openFinder() : closeFinder({ restore: true })));
-  document.addEventListener("pointerdown", (event) => {
-    if (!finder.hidden && !finder.contains(event.target) && event.target !== findButton) closeFinder({ refocus: false });
-  });
+  findButton.addEventListener("click", openFinder);
   document.addEventListener("keydown", (event) => {
     if (event.defaultPrevented || engine.mode !== "hero" || document.querySelector("dialog[open]")) return;
     const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable='true']");
@@ -716,19 +735,26 @@ export function createLibraryUi({ store, engine, audio }) {
     event.preventDefault();
     openFinder();
   });
+  favorite.addEventListener("click", () => {
+    const book = store.books[engine.selectedIndex];
+    if (!book || engine.mode !== "hero" || store.frozen) return;
+    toast(toggleFavorite(book));
+    renderSelection();
+  });
 
   /* ----- the room: shelf and light, kept for this library ----- */
 
-  const ROOM_KEY = "folio-atelier-room";
   const roomButton = $("#room-button");
   const roomPanel = $("#room-panel");
-  const readRoom = () => {
-    try { return JSON.parse(localStorage.getItem(ROOM_KEY)) || {}; } catch (error) { return {}; }
-  };
-  const saveRoom = () => {
-    try { localStorage.setItem(ROOM_KEY, JSON.stringify(engine.room)); } catch (error) { /* private mode */ }
-  };
-  engine.setRoom(readRoom());
+  const saveRoom = () => rememberRoom(engine.room);
+  for (const name of ["covers", "spines"]) {
+    $(`#layout-${name}`).addEventListener("click", () => {
+      if (engine.room.layout === name) return;
+      engine.setRoom({ layout: name });
+      saveRoom();
+      renderSelection();
+    });
+  }
 
   function renderRoomPanel() {
     roomPanel.replaceChildren(
@@ -749,6 +775,11 @@ export function createLibraryUi({ store, engine, audio }) {
         onChange: (value) => { engine.setRoom({ light: value }); saveRoom(); }
       }),
       toggle({
+        label: "Celestial bookends",
+        value: engine.room.bookends,
+        onChange: (value) => { engine.setRoom({ bookends: value }); saveRoom(); }
+      }),
+      toggle({
         label: "Follow the book",
         value: engine.room.follow,
         onChange: (value) => { engine.setRoom({ follow: value }); saveRoom(); }
@@ -763,15 +794,37 @@ export function createLibraryUi({ store, engine, audio }) {
     if (open) renderRoomPanel();
   }
 
+  function setVolumeActions(open) {
+    volumeActions.hidden = !open;
+    volumeOptions.setAttribute("aria-expanded", String(open));
+  }
+
+  volumeOptions.addEventListener("click", () => setVolumeActions(volumeActions.hidden));
+  volumeActions.addEventListener("click", () => {
+    setVolumeActions(false);
+    volumeOptions.focus({ preventScroll: true });
+  }, true);
   roomButton.addEventListener("click", (event) => {
     const opening = roomPanel.hidden;
     setRoomPanel(opening);
     if (!opening && event.detail) roomButton.blur();
   });
-  document.addEventListener("pointerdown", (event) => {
-    if (!roomPanel.hidden && !roomPanel.contains(event.target) && event.target !== roomButton) setRoomPanel(false);
-  });
+  function dismissPanels(event) {
+    if (!noticeLine.contains(event.target) && !backupTip.contains(event.target)) showBackupTip(false);
+    if (!roomPanel.hidden && !roomPanel.contains(event.target) && !roomButton.contains(event.target)) setRoomPanel(false);
+    if (!volumeActions.hidden && !volumeActions.contains(event.target) && !volumeOptions.contains(event.target)) setVolumeActions(false);
+  }
+  document.addEventListener("pointerdown", dismissPanels);
+  document.addEventListener("focusin", dismissPanels);
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && backupTip.getAttribute("aria-expanded") === "true") {
+      showBackupTip(false);
+      backupTip.focus();
+    }
+    if (event.key === "Escape" && !volumeActions.hidden) {
+      setVolumeActions(false);
+      volumeOptions.focus();
+    }
     if (event.key === "Escape" && !roomPanel.hidden) {
       setRoomPanel(false);
       roomButton.focus();
@@ -780,20 +833,26 @@ export function createLibraryUi({ store, engine, audio }) {
 
   /* ----- wiring ----- */
 
+  store.on("remove", ({ index }) => engine.removeBook(index));
+  store.on("save-state", renderNotices);
   buildPresetGrid();
   wirePresetGrid();
   wireThemeKeys(presetThemes);
   setTimeout(() => { if (!thumbsQueued) queuePresetThumbs(); }, 2500);
   dialog.addEventListener("close", () => {
     clearTimeout(thumbTimer);
+    manuscript = null;
     nameInput.value = "";
     if (dialog.returnValue === "create") sheetSeed = createBook().seed;
     thumbFonts = false;
     thumbsQueued = false;
     pendingThumbs = [];
   });
-  $("#create-first").addEventListener("click", openNewBookDialog);
-  $("#new-book").addEventListener("click", openNewBookDialog);
+  $("#create-first").addEventListener("click", () => present());
+  $("#specimen-choice").addEventListener("click", samples);
+  $("#specimen-prev").addEventListener("click", () => present(-1));
+  $("#specimen-next").addEventListener("click", () => present(1));
+  $("#new-book").addEventListener("click", () => openNewBookDialog());
   $("#import-first").addEventListener("click", importBook);
   $("#import-book").addEventListener("click", importBook);
   $("#export-library").addEventListener("click", exportLibrary);
@@ -804,6 +863,7 @@ export function createLibraryUi({ store, engine, audio }) {
   previousButton.addEventListener("click", () => engine.navigate(-1, previousButton));
   nextButton.addEventListener("click", () => engine.navigate(1, nextButton));
   inspectButton.addEventListener("click", () => engine.openDetail(inspectButton));
+  readButton.addEventListener("click", () => engine.openDetail(readButton, { read: true }));
   markers.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     let index = engine.selectedIndex;
@@ -825,6 +885,7 @@ export function createLibraryUi({ store, engine, audio }) {
     markers.scrollLeft += event.deltaY;
   }, { passive: false });
   [nameInput, authorInput].forEach((input) => input.addEventListener("input", () => {
+    printProof();
     clearTimeout(thumbTimer);
     thumbTimer = setTimeout(refreshSamples, 120);
   }));
@@ -836,12 +897,14 @@ export function createLibraryUi({ store, engine, audio }) {
   });
 
   store.on("change", ({ book }) => {
-    if (store.books[engine.selectedIndex] === book) renderSelection();
+    // Returning to the shelf refreshes all its controls in one pass.
+    if (!browseUi.inert && store.books[engine.selectedIndex] === book) renderSelection();
   });
 
   renderNotices();
 
   return {
+    present,
     refresh,
     renderSelection,
     relocalize() {
@@ -854,6 +917,13 @@ export function createLibraryUi({ store, engine, audio }) {
     },
     setInteractive(active) {
       browseUi.inert = !active;
+      shelfTools.inert = !active;
+      if (!active) {
+        hideProof();
+        setRoomPanel(false);
+        setVolumeActions(false);
+        showBackupTip(false);
+      }
       emptyState.inert = !active;
     }
   };

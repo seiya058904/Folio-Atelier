@@ -1,0 +1,5 @@
+# Retain the bytes and upstream formatting of the existing pinned modules.
+assets/vendor/three-0.165.0/** -text linguist-vendored
+assets/vendor/three-0.165.0/examples/jsm/shaders/GTAOShader.js whitespace=-blank-at-eol
+assets/vendor/three-0.165.0/examples/jsm/shaders/OutputShader.js whitespace=-blank-at-eol
+assets/vendor/three-0.165.0/examples/jsm/shaders/PoissonDenoiseShader.js whitespace=-blank-at-eol,-space-before-tab

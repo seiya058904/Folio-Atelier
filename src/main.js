@@ -6,56 +6,48 @@ import { engine } from "./engine.js";
 import { getLang, localizeDocument, onLang, setLang, t } from "./i18n.js";
 import { perf } from "./perf.js";
 import { sweepImages } from "./state/images.js";
-import { onStorageEvent, requestPersistence } from "./state/storage.js";
+import { libraryLock } from "./state/ownership.js";
+import { readingStorage, temporaryReading } from "./state/reading.js";
+import { benchmarkShelf, onStorageEvent, requestPersistence } from "./state/storage.js";
 import { createStore } from "./state/store.js";
+import { preparePlates } from "./textures/motifs.js";
 import { bindControlAudio } from "./ui/controls.js";
-import { interrupt } from "./ui/dom.js";
-import { createLibraryUi } from "./ui/library.js";
+import { interrupt, notice, toast } from "./ui/dom.js";
+import { createCatalog } from "./ui/catalog.js";
+import { readingLibrary } from "./ui/recovery.js";
+import { createLibraryUi, readLastBook, readRoom } from "./ui/library.js";
 import { createStudioUi } from "./ui/studio.js";
 
-const LOCK = "folio-atelier-library";
 const TAKE_OVER = "folio-atelier-take-over";
 
-/**
- * Hold the library lock for the life of the page. Resolves with whether it was
- * granted; `onLost` runs if another tab later takes it over.
- */
-function holdLibrary(options, onLost) {
-  return new Promise((resolve) => {
-    navigator.locks.request(LOCK, options, (lock) => {
-      resolve(Boolean(lock));
-      return lock ? new Promise(() => {}) : undefined;
-    }).catch((error) => {
-      if (error?.name === "AbortError") onLost();
-      resolve(false);
-    });
-  });
-}
-
-/**
- * One tab edits the library at a time, or two tabs would each save their own
- * copy of a book over the other's. A second tab waits until the reader
- * chooses to use it instead; the first then stops saving and says so.
- */
-async function claimLibrary(onLost) {
-  if (!navigator.locks?.request) return;
+async function claimLibrary(lock) {
   let takeOver = false;
   try {
     takeOver = sessionStorage.getItem(TAKE_OVER) === "1";
     sessionStorage.removeItem(TAKE_OVER);
-  } catch (error) {
-    // Without session storage the reader is simply asked again.
-  }
-  if (await holdLibrary(takeOver ? { steal: true } : { ifAvailable: true }, onLost)) return;
+  } catch (error) { /* allow another request */ }
+  if (await (takeOver ? lock.request() : lock.acquire())) return;
   await new Promise((resolve) => {
+    const retry = () => {
+      const button = document.querySelector("#interrupt-action");
+      button.disabled = true;
+      lock.request().then((ok) => {
+        button.disabled = false;
+        if (ok) {
+          lift();
+          resolve();
+        } else {
+          document.querySelector("#interrupt-text").textContent = t("Finish editing and save in the other tab, or close it after exporting. Then try again.");
+          button.textContent = t("Try again");
+        }
+      });
+    };
     const lift = interrupt({
       title: t("Your library is open in another tab"),
-      text: t("Only one tab can edit your books at a time, so that neither saves over the other."),
+      text: t(takeOver ? "Finish editing and save in the other tab, or close it after exporting. Then try again."
+        : "Only one tab can edit your books at a time, so that neither saves over the other."),
       action: t("Use it here"),
-      onAction: () => holdLibrary({ steal: true }, onLost).then(() => {
-        lift();
-        resolve();
-      })
+      onAction: retry
     });
   });
 }
@@ -83,11 +75,42 @@ async function start() {
   langToggle.addEventListener("click", () => setLang(getLang() === "zh" ? "en" : "zh"));
 
   const audio = createAudioSystem(AUDIO_SOURCES);
+  const plates = preparePlates();
   bindControlAudio(audio);
   const store = createStore();
 
-  const lost = () => {
+  // Only install a leave prompt while some work is known to be local to
+  // this tab. Ordinary editing and a healthy autosave never need a prompt.
+  const warnOnLeave = (event) => {
+    event.preventDefault();
+    event.returnValue = true;
+  };
+  const updateLeaveGuard = () => {
+    if (benchmarkShelf) return;
+    const protect = !store.frozen && (store.hasFailedSaves || temporaryReading() || (!store.persistent && store.books.length));
+    if (protect) window.addEventListener("beforeunload", warnOnLeave);
+    else window.removeEventListener("beforeunload", warnOnLeave);
+  };
+  for (const event of ["add", "remove", "save-state"]) store.on(event, updateLeaveGuard);
+  readingStorage.addEventListener("change", updateLeaveGuard);
+  function reloadConfirmed() {
+    window.removeEventListener("beforeunload", warnOnLeave);
+    location.reload();
+  }
+
+  let readyForHandoff = false;
+  let closeDatabase = null;
+  function pauseEditing() {
     store.freeze();
+    updateLeaveGuard();
+    closeDatabase?.();
+    closeDatabase = null;
+    engine.retire();
+    for (const ui of document.querySelectorAll("#experience > :not(#interrupt)")) ui.inert = true;
+    window.addEventListener("keydown", (event) => event.stopImmediatePropagation(), true);
+  }
+  const lost = () => {
+    pauseEditing();
     interrupt({
       title: t("Your library moved to another tab"),
       text: t("Your books are being edited in another tab now. Nothing more is saved from this one."),
@@ -98,7 +121,10 @@ async function start() {
       }
     });
   };
-  await claimLibrary(lost);
+  const mayRelease = async () => readyForHandoff && await store.readyToYield() && !temporaryReading()
+    && !document.querySelector("dialog[open]:not(#leaf-reader, #reading-index), .is-busy, .is-held");
+  const lock = benchmarkShelf ? null : libraryLock({ onLost: lost, mayRelease });
+  if (lock) await claimLibrary(lock);
 
   // An older copy of the atelier in another tab can hold the database back.
   let liftBlocked = null;
@@ -108,36 +134,60 @@ async function start() {
       text: t("Close the other Folio Atelier tab and your library will open here.")
     });
   });
-  onStorageEvent("versionchange", () => {
-    store.freeze();
+  async function releaseDatabase() {
+    const ready = await mayRelease();
+    if (store.frozen) return;
+    if (!ready) {
+      // Keep the current connection usable for saving, retry and export.
+      const text = t("An update is waiting. Finish or export your work first.");
+      notice("update", { text, tone: "warn", actions: [{ label: t("Continue"), onClick: releaseDatabase }] });
+      toast(text, 5400);
+      return;
+    }
+    pauseEditing();
     interrupt({
-      title: t("Folio Atelier was updated in another tab"),
-      text: t("Reload to keep working with the new version. Your books are saved."),
+      title: t("The library is changing in another tab"),
+      text: t("Reload after the update to continue."),
       action: t("Reload"),
       onAction: () => location.reload()
     });
+  }
+  onStorageEvent("versionchange", (close) => {
+    if (store.frozen) return close();
+    closeDatabase = close;
+    releaseDatabase();
   });
-  await store.init();
+  await Promise.all([store.init(), plates]);
   loadingStage(0.55);
   liftBlocked?.();
   // Pictures no book uses any more (replaced, removed, deleted with a book).
-  if (store.persistent && !store.readError) sweepImages(store.books).catch(() => {});
+  if (lock?.exclusive && store.persistent && !store.readError) await sweepImages(store.books).catch(() => {});
   // Ask the browser to keep the library through storage pressure, once there is one.
-  if (store.books.length) requestPersistence();
-  else {
+  if (store.persistent && store.books.length) requestPersistence();
+  else if (store.persistent) {
     const stop = store.on("add", () => {
       stop();
       requestPersistence();
     });
   }
 
+  const openCatalog = createCatalog(store);
   let library = null;
   let studio = null;
 
+  engine.setRoom(readRoom());
+  if (perf.enabled) window.__folio = { engine, store };
   const ready = await engine.init({
     audio,
     books: store.books,
+    lastBook: readLastBook(),
     hooks: {
+      onFallback: () => {
+        if (store.frozen) return;
+        readingLibrary({ store, engine, openCatalog, studio, audio, reloadConfirmed });
+        readyForHandoff = true;
+      },
+      onSpecimen: (direction) => library?.present(direction),
       onSelect: () => library?.renderSelection(),
       onMove: (id, index) => {
         store.move(id, index);
@@ -157,7 +207,10 @@ async function start() {
         }
       },
       onPageState: (state) => studio?.renderPageState(state),
-      onReadingMode: (on) => studio?.renderReading(on),
+      onPagination: () => studio?.onPagination(),
+      onDeskAction: (action) => studio?.deskAction(action),
+      onPassage: (passage) => studio?.showPassage(passage),
+      onReadingMode: (on, returning) => studio?.renderReading(on, returning),
       onPhotoMode: (on) => studio?.renderPhotoMode(on),
       onViewChange: (view) => studio?.renderView(view),
       onRoomChange: (room) => studio?.renderRoom(room)
@@ -166,9 +219,10 @@ async function start() {
   if (!ready) return;
   loadingStage(0.86);
 
-  library = createLibraryUi({ store, engine, audio });
+  library = createLibraryUi({ store, engine, audio, openCatalog });
   studio = createStudioUi({ store, engine, audio });
   library.refresh();
+  readyForHandoff = true;
 
   onLang(() => {
     markLang();
@@ -179,8 +233,7 @@ async function start() {
   // Every edit repaints the book it belongs to.
   store.on("change", ({ book, dirty, interactive }) => engine.refreshBook(book, dirty, { interactive }));
 
-  if (perf.enabled) window.__folio = { engine, store };
-  if (new URLSearchParams(location.search).has("bench")) {
+  if (benchmarkShelf) {
     import("./dev/bench.js").then(({ runBench }) => runBench({ store, engine })).catch((error) => {
       window.__bench = { error: String(error?.stack || error) };
     });

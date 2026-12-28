@@ -13,6 +13,7 @@ export const AUDIO_SOURCES = Object.freeze({
 
 const audioControls = document.querySelector("#audio-controls");
 const audioToggle = document.querySelector("#audio-toggle");
+const musicToggle = document.querySelector("#music-toggle");
 let audioVolume = document.querySelector("#audio-volume");
 const audioStatus = document.querySelector("#audio-status");
 
@@ -58,7 +59,9 @@ export function createAudioSystem(sources) {
   const music = new Audio(sources.music);
   let cueCount = 0;
   let unlocked = false;
+  let disposed = false;
   let muted = false;
+  let musicOn = true;
   let volume = 0.55;
   let warmed = false;
 
@@ -103,7 +106,7 @@ export function createAudioSystem(sources) {
   const warm = () => {
     if (warmed) return;
     warmed = true;
-    music.preload = "auto";
+    if (musicOn && !muted) music.preload = "auto";
     // Pre-decode short SFX buffers quietly when AudioContext is unlocked.
     if (unlocked) ["select", "navigate", "open", "page", "close"].forEach(loadBuffer);
   };
@@ -123,6 +126,7 @@ export function createAudioSystem(sources) {
       volume = savedVolume;
     }
     muted = savedMuted === "true";
+    musicOn = localStorage.getItem("folio-atelier-music") !== "false";
   } catch (error) {
     // Privacy modes may disable storage; the in-memory controls still work.
   }
@@ -131,6 +135,7 @@ export function createAudioSystem(sources) {
     try {
       localStorage.setItem("folio-atelier-audio-volume", String(volume));
       localStorage.setItem("folio-atelier-audio-muted", String(muted));
+      localStorage.setItem("folio-atelier-music", String(musicOn));
     } catch (error) {
       // Persistence is optional.
     }
@@ -143,7 +148,10 @@ export function createAudioSystem(sources) {
 
   function updateInterface() {
     audioToggle.setAttribute("aria-pressed", String(muted));
-    audioToggle.setAttribute("aria-label", t(muted ? "Turn sound on" : "Mute sound"));
+    audioToggle.title = t(muted ? "Turn sound on" : "Mute sound");
+    audioToggle.setAttribute("aria-label", audioToggle.title);
+    musicToggle.setAttribute("aria-pressed", String(musicOn));
+    musicToggle.title = t(musicOn ? "Pause music" : "Play music");
     audioVolume.setValue?.(volume);
     audioControls.dataset.state = muted ? "muted" : unlocked ? "playing" : "ready";
     audioStatus.textContent = muted
@@ -159,7 +167,7 @@ export function createAudioSystem(sources) {
   }
 
   function startMusic() {
-    if (!unlocked || muted || document.hidden || !music.paused) return;
+    if (!unlocked || !musicOn || muted || document.hidden || !music.paused) return;
     const promise = music.play();
     promise?.catch(() => {
       audioControls.dataset.state = "ready";
@@ -167,6 +175,7 @@ export function createAudioSystem(sources) {
   }
 
   function unlock() {
+    if (disposed) return;
     const first = !unlocked;
     unlocked = true;
     ensureContext();
@@ -276,6 +285,7 @@ export function createAudioSystem(sources) {
   }
 
   function playCue(name, options = {}) {
+    if (disposed) return;
     const isSynth = name === "tap" || name === "toggle" || name === "swatch" || name === "detent" || name === "shutter";
     const isMicro = isSynth && name !== "shutter";
     const source = sources[name];
@@ -355,10 +365,76 @@ export function createAudioSystem(sources) {
     promise?.catch(release);
   }
 
+  // Friction lives only for the motion of a sheet. Sparse fibre catches
+  // ride on a bed of filtered noise. The grain travels across the stereo
+  // field with the free edge, and a held sheet naturally falls silent.
+  let fibres = null;
+  let rustle = null;
+  function paperSound(speed, edge, give) {
+    if (!ctx || !masterGain || !unlocked || muted || document.hidden || ctx.state !== "running") return;
+    const now = ctx.currentTime;
+    if (rustle && now - rustle.at < .014) return;
+    if (!fibres) {
+      const len = Math.round(ctx.sampleRate * .9);
+      fibres = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = fibres.getChannelData(0);
+      let crackle = 0, body = 0;
+      const decay = Math.exp(-500 / ctx.sampleRate);
+      for (let i = 0; i < len; i++) {
+        const sample = Math.random() * 2 - 1;
+        body = .91 * body + sample * .09;
+        crackle = sample > .997 ? Math.random() * .63 : crackle * decay;
+        data[i] = body * .78 + sample * (.105 + crackle);
+      }
+    }
+    let voice = rustle;
+    if (!voice || now - voice.at > .115) {
+      const node = ctx.createBufferSource();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      const pan = ctx.createStereoPanner?.();
+      node.loop = true;
+      node.buffer = fibres;
+      filter.type = "bandpass";
+      filter.Q.value = .74;
+      gain.gain.value = 0;
+      node.connect(filter).connect(gain);
+      if (pan) gain.connect(pan).connect(masterGain);
+      else gain.connect(masterGain);
+      node.onended = () => {
+        node.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+        pan?.disconnect();
+        if (rustle?.node === node) rustle = null;
+      };
+      node.start(now, Math.random() * .72);
+      voice = rustle = { node, filter, gain, pan };
+    }
+    const drive = Math.sqrt(clamp(speed / 12, .003, 1));
+    voice.at = now;
+    voice.node.playbackRate.setTargetAtTime(.64 + .47 * drive, now, .013);
+    voice.filter.frequency.setTargetAtTime((760 + 1340 * drive) * give, now, .016);
+    voice.pan?.pan.setTargetAtTime(edge * .49, now, .017);
+    const amp = voice.gain.gain;
+    amp.cancelScheduledValues(now);
+    amp.setTargetAtTime(.31 * drive / give, now, .01);
+    amp.setTargetAtTime(0, now + .032, .027);
+    // Renew this stop with motion, so blur, interruption and a sleeping
+    // render loop cannot leave a looping source behind.
+    voice.node.stop(now + .19);
+  }
+
+  function silencePaper() {
+    rustle?.node.stop();
+    rustle = null;
+  }
+
   function setMuted(nextMuted) {
     muted = Boolean(nextMuted);
     if (muted) {
       music.pause();
+      silencePaper();
     } else {
       if (volume <= 0) volume = 0.55;
       unlock();
@@ -371,13 +447,17 @@ export function createAudioSystem(sources) {
     volume = clamp(Number(nextVolume) || 0, 0, 1);
     muted = volume === 0;
     if (!muted) unlock();
-    else music.pause();
+    else {
+      music.pause();
+      silencePaper();
+    }
     persist();
     updateInterface();
   }
 
   function handleVisibility(hidden) {
     if (hidden) {
+      silencePaper();
       music.pause();
       activeVoices.forEach((voice) => voice.pause());
       activeVoices.clear();
@@ -391,7 +471,11 @@ export function createAudioSystem(sources) {
   }
 
   function dispose() {
+    disposed = true;
+    unlocked = false;
     audioToggle.removeEventListener("click", onToggleClick);
+    musicToggle.removeEventListener("click", onMusicClick);
+    silencePaper();
     music.pause();
     music.removeAttribute("src");
     music.load();
@@ -410,6 +494,14 @@ export function createAudioSystem(sources) {
     setMuted(!muted);
   }
 
+  function onMusicClick() {
+    musicOn = !musicOn;
+    if (!musicOn) music.pause();
+    if (!muted) unlock();
+    persist();
+    updateInterface();
+  }
+
   // The atelier's own slider in place of the placeholder in the page.
   const volumeSlider = createSlider({
     id: "audio-volume", label: "Sound volume", value: volume, min: 0, max: 1, step: 0.05,
@@ -419,11 +511,13 @@ export function createAudioSystem(sources) {
   audioVolume = volumeSlider;
 
   audioToggle.addEventListener("click", onToggleClick);
+  musicToggle.addEventListener("click", onMusicClick);
   updateInterface();
 
   return {
     unlock,
     playCue,
+    paperSound,
     handleVisibility,
     dispose
   };

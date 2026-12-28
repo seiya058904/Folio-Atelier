@@ -77,6 +77,9 @@ export const BORDERS = [
 
 export const MOTIFS = [
   { id: "none", label: "None" },
+  { id: "crane", label: "Moonlit crane" },
+  { id: "camellia", label: "Camellia and swallowtail" },
+  { id: "mariner", label: "Celestial navigation" },
   { id: "afterglow", label: "Afterglow" },
   { id: "comet", label: "Comet moth" },
   { id: "ginkgo", label: "Ginkgo branch" },
@@ -190,6 +193,12 @@ export const EDGE_STYLES = [
   { id: "paste", label: "Paste" },
   { id: "gauffered", label: "Gauffered" },
   { id: "botanical", label: "Fore-edge botanical" }
+];
+
+export const EDGE_PAINTINGS = [
+  { id: "river", label: "Autumn river", panel: 0 },
+  { id: "voyage", label: "Night passage", panel: 1 },
+  { id: "garden", label: "Among flowers", panel: 2 }
 ];
 
 export const CORNER_STYLES = [
@@ -425,7 +434,97 @@ export const PRESET_THEMES = [
   { id: "nocturnal", label: "Nocturnal", subtitle: "Klein cobalt star charts, aurora iridescence, velvet & snakeskin" }
 ];
 
+// The same bindings can be handled on the first visit and made in the studio.
+export const SPECIMENS = [
+  {
+    id: "crane", theme: "eastern", label: "Moonrise",
+    note: "Midnight leather · gold crane · cloud endpapers",
+    tags: ["5 raised bands", "Gilt edges", "Double ribbon"],
+    specimen: { en: "Moonrise", zh: "松月集", authorEn: "Lin Qiu", authorZh: "林秋" },
+    material: { kind: "leather", color: "#14273e" },
+    foil: { preset: "antique", color: "#ffcf74", second: "#ffe6b7", roughness: 0.32 },
+    layout: "classic", motif: "crane", border: "fleurons",
+    frontOverrides: {
+      border: { inset: 0.059 },
+      motif: { y: 0.535, scale: 1.68 },
+      texts: {
+        series: { y: 0.097 },
+        title: { font: "cinzel", size: 85, tracking: 0.09, y: 0.19, width: 0.7, maxLines: 2 },
+        subtitle: { y: 0.27, leaf: "second", maxLines: 1 },
+        author: { y: 0.864, size: 33, tracking: 0.15, italic: false, leaf: "second", maxLines: 2 }
+      }
+    },
+    spine: { style: "bands5", emblem: "star" },
+    back: {
+      border: { style: "double", inset: 0.06, finish: "foil" },
+      motif: { key: "moon", x: 0.5, y: 0.34, scale: 0.6 },
+      badge: { style: "exlibris", code: "EX LIBRIS" }
+    },
+    details: {
+      edge: { style: "gauffered", color: "#edbe70", painting: "river" }, corners: "engraved",
+      endpaper: { color: "#b7c5cf", pattern: "clouds" },
+      ribbon: { show: true, color: "#952c24", double: true, second: "#dfb662" },
+      headband: { color: "#203651", striped: true, second: "#f8d18c" }
+    },
+    structure: { bulk: 1.22, pocket: { show: true, card: true } },
+    stamp: { relief: "deboss", depth: 0.6 },
+    interior: { paper: "ivory", ink: "black", bodyFont: "garamond", headingFont: "cinzel", chapterStyle: "ornament" }
+  },
+  {
+    id: "camellia", theme: "botanical", label: "Camellia",
+    note: "Garnet silk · champagne leaf · botanical edges",
+    tags: ["Champagne", "Leaf roll"],
+    specimen: { en: "Winter Bloom", zh: "山茶花信", authorEn: "Anna Lake", authorZh: "顾南枝" },
+    material: { kind: "silk", color: "#731d33" },
+    foil: { preset: "champagne", color: "#ffe1ac", second: "#ffc688", roughness: 0.32 },
+    layout: "classic", motif: "camellia", border: "roll",
+    frontOverrides: {
+      motif: { y: 0.39, scale: 1.74 },
+      texts: {
+        title: { y: 0.723, size: 75, width: 0.75, font: "cormorant", maxLines: 2 },
+        subtitle: { y: 0.808, maxLines: 1 }, author: { y: 0.875, maxLines: 2 }
+      }
+    },
+    spine: { style: "compartments", emblem: "fleur" },
+    back: { motif: { key: "rose", x: 0.5, y: 0.32, scale: 0.72 } },
+    details: {
+      edge: { style: "botanical", color: "#a14647", painting: "garden" },
+      endpaper: { color: "#eacdb9", pattern: "sprigs" },
+      ribbon: { show: true, color: "#bf9454" }
+    },
+    structure: { trim: "crown", bulk: 0.97, corners: "rounded" },
+    interior: { paper: "ivory", ink: "sepia", chapterStyle: "ornament" }
+  },
+  {
+    id: "mariner", theme: "nocturnal", label: "Landfall",
+    note: "Ocean cloth · silver sails · copper frame",
+    tags: ["Two foils", "Marbled"],
+    specimen: { en: "Landfall", zh: "星海航记", authorEn: "Owen Reid", authorZh: "江远" },
+    material: { kind: "buckram", color: "#104442", binding: "quarter", second: "#102f33" },
+    foil: { preset: "copper", color: "#ffa96f", second: "#e4f5fb", roughness: 0.31 },
+    layout: "classic", motif: "mariner", border: "deco",
+    frontOverrides: {
+      motif: { y: 0.514, scale: 1.58, leaf: "second" },
+      texts: {
+        title: { font: "cinzel", y: 0.185, size: 77, width: 0.68, tracking: 0.08, maxLines: 2 },
+        subtitle: { y: 0.795, maxLines: 1, leaf: "second" },
+        author: { y: 0.868, size: 30, tracking: 0.12, italic: false, maxLines: 2 }
+      }
+    },
+    spine: { style: "frame", emblem: "motif" },
+    back: { motif: { key: "compass", x: 0.5, y: 0.32, scale: 0.93 } },
+    details: {
+      edge: { style: "marbled", color: "#467874", painting: "voyage" },
+      endpaper: { color: "#bdd9d5", pattern: "soundings" },
+      ribbon: { show: true, color: "#ce7843" }
+    },
+    structure: { trim: "large", bulk: 1.08 },
+    interior: { paper: "ivory", ink: "black", chapterStyle: "ornament" }
+  }
+];
+
 export const PRESETS = [
+  ...SPECIMENS,
   /* ===== Theme 1: Heritage & Fine Press (4) ===== */
   {
     id: "nocturne",

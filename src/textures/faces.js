@@ -7,11 +7,13 @@
 // and scaled to whatever resolution the rig asks for.
 
 import { fontString, fontToken } from "../data/fonts.js";
+import { artworkFrame } from "../state/artwork.js";
 import { getImage } from "../state/images.js";
 import { layerText } from "../state/schema.js";
 import { hashSeed, hexToRgb, luminance, mixHex, rgba, seededRandom } from "../util.js";
 import { drawMotif, hasMotif } from "./motifs.js";
 import { hasAccent } from "./engravings.js";
+import { photoDie } from "./die.js";
 import { hasPattern, patternMask, stampPattern } from "./patterns.js";
 import { paintMaterialBase, prefetchGrain } from "./surface.js";
 import { breakText, drawLine, fitDisplayText, isCjk, lineString, pairColumns, setTracking } from "./text.js";
@@ -1037,6 +1039,73 @@ function drawCoverImage(ctx, image, x, y, w, h, treatment = null, frame = null) 
   ctx.drawImage(image, sx, sy, sw, sh, x, y, w, h);
 }
 
+function drawArtwork(layers, book, width, height, onAsset) {
+  const stamp = book.front.image;
+  if (!stamp?.id) return;
+  const cut = stamp.die && stamp.die !== "none";
+  const dieOnFoil = cut && stamp.finish === "foil";
+  const target = (dieOnFoil ? layers.foil : layers.base) || (cut && layers.relief);
+  if (!target) return;
+  const source = getImage(stamp.id, onAsset);
+  if (!source) return;
+  const frame = artworkFrame(stamp);
+  const w = width * frame.width, h = height * frame.height;
+  const x = width * frame.x - w / 2, y = height * frame.y - h / 2;
+  const framed = stamp.mode === "arch" || stamp.mode === "round";
+  const opacity = stamp.opacity ?? 1;
+
+  if (cut) {
+    const crop = cropSource(source, w, h, stamp);
+    const scale = target.canvas.width / width;
+    // Supersample the smallest dies so a thumbnail averages whole strokes.
+    const size = Math.max(scale, 340 / Math.max(w, h));
+    const mask = photoDie(source, crop, stamp, w * size, h * size);
+    withFinish(layers, stamp, (ctx, color) => {
+      ctx.save();
+      if (framed) {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = opacity;
+        traceOnlay(ctx, frame, width, height, -10);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        traceOnlay(ctx, frame, width, height, -4);
+        ctx.lineWidth = 3.2;
+        ctx.stroke();
+        traceOnlay(ctx, frame, width, height);
+        ctx.clip();
+      }
+      ctx.translate(x, y);
+      stampPattern(ctx, mask, w, h, color, opacity);
+      ctx.restore();
+    });
+    return;
+  }
+
+  const ctx = layers.base;
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  if (framed) {
+    traceOnlay(ctx, frame, width, height);
+    ctx.clip();
+  } else if (stamp.mode === "plate") {
+    ctx.shadowColor = "rgba(0,0,0,0.3)";
+    ctx.shadowBlur = 9;
+    ctx.shadowOffsetY = 3;
+  }
+  drawCoverImage(ctx, source, x, y, w, h, imageTreatment(book), stamp);
+  if (stamp.mode === "full") {
+    ctx.globalAlpha = 1;
+    const shade = ctx.createLinearGradient(0, 0, width, 0);
+    shade.addColorStop(0, "rgba(0,0,0,0.2)");
+    shade.addColorStop(0.055, "rgba(255,255,255,0.02)");
+    shade.addColorStop(0.92, "rgba(0,0,0,0)");
+    shade.addColorStop(1, "rgba(0,0,0,0.12)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, width, height);
+  }
+  ctx.restore();
+}
+
 /* ---------- wear ---------- */
 
 /**
@@ -1199,35 +1268,7 @@ export function paintFront(book, baseTarget, foilTarget, onAsset, commit, relief
   paintBoard(layers, baseTarget, book, "front", width, height);
   drawOnlay(layers, book, front.onlay, width, height);
 
-  if (layers.base && front.image?.id) {
-    const image = getImage(front.image.id, onAsset);
-    if (image) {
-      const ctx = layers.base;
-      ctx.save();
-      ctx.globalAlpha = front.image.opacity ?? 1;
-      if (front.image.mode === "plate") {
-        const x = width * 0.13;
-        const y = height * 0.115;
-        const w = width * 0.74;
-        const h = height * 0.5;
-        ctx.shadowColor = "rgba(0,0,0,0.3)";
-        ctx.shadowBlur = 9;
-        ctx.shadowOffsetY = 3;
-        drawCoverImage(ctx, image, x, y, w, h, imageTreatment(book), front.image);
-      } else {
-        drawCoverImage(ctx, image, 0, 0, width, height, imageTreatment(book), front.image);
-        ctx.globalAlpha = 1;
-        const shade = ctx.createLinearGradient(0, 0, width, 0);
-        shade.addColorStop(0, "rgba(0,0,0,0.2)");
-        shade.addColorStop(0.055, "rgba(255,255,255,0.02)");
-        shade.addColorStop(0.92, "rgba(0,0,0,0)");
-        shade.addColorStop(1, "rgba(0,0,0,0.12)");
-        ctx.fillStyle = shade;
-        ctx.fillRect(0, 0, width, height);
-      }
-      ctx.restore();
-    }
-  }
+  drawArtwork(layers, book, width, height, onAsset);
 
   if (front.border.style === "panel" || front.border.style === "slip") {
     drawPanel(layers, front.border, width, height);
@@ -1236,7 +1277,7 @@ export function paintFront(book, baseTarget, foilTarget, onAsset, commit, relief
       drawBorder(ctx, color, front.border.style, front.border.inset, width, height);
     });
   }
-  drawMotifLayer(layers, book, front.motif, width, height);
+  if (!front.image?.hideMotif) drawMotifLayer(layers, book, front.motif, width, height);
   front.texts.forEach((layer) => drawTextLayer(layers, book, layer, width, height));
   // 2D thumbnails draw painted corners; the 3D book mounts sculpted metal hardware.
   if (!options.corners3d && layers.foil) drawCorners(layers.foil, book.details.corners?.style, width, height, "left");
@@ -1803,7 +1844,11 @@ export function faceSignatures(book, face) {
     const side = book[face];
     if (pattern && hasPattern(pattern.key)) split(pattern.finish, [pattern, twoTone ? material.binding : ""], parts);
     if (face === "front") {
-      parts.base.push(side.image, side.image?.id ? Boolean(getImage(side.image.id)) : null);
+      const image = side.image;
+      if (image?.id) {
+        const finish = image.die && image.die !== "none" ? image.finish : "ink";
+        split(finish, [image, Boolean(getImage(image.id))], parts);
+      }
       if (side.onlay?.show) {
         parts.base.push(side.onlay);
         if (side.onlay.border) {
@@ -1825,7 +1870,7 @@ export function faceSignatures(book, face) {
     // A pasted panel always prints its paper on the base, whatever its rule is.
     if (side.border.style === "panel" || side.border.style === "slip") parts.base.push(side.border);
     split(side.border.finish, side.border, parts);
-    if (hasMotif(side.motif?.key)) {
+    if (hasMotif(side.motif?.key) && !side.image?.hideMotif) {
       const m = side.motif;
       split(m.finish, [m, motifSignature(m.key, book.title)], parts);
       const die = accentDie(m);

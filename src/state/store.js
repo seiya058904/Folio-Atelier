@@ -3,7 +3,7 @@
 
 import { perf } from "../perf.js";
 import { debounce, deepClone } from "../util.js";
-import { normalizeBook } from "./schema.js";
+import { normalizeBook, SCHEMA_VERSION } from "./schema.js";
 import * as storage from "./storage.js";
 
 const HISTORY_LIMIT = 80;
@@ -24,8 +24,11 @@ function readOrder() {
 export function createStore() {
   const listeners = new Map();
   const books = [];
+  const unresolved = new Map();
   const history = new Map(); // bookId -> { undo: [], redo: [], lastKey, lastAt }
-  let saveError = null;
+  const pending = new Map(), failed = new Set(), removing = new Set();
+  const writes = new Set();
+  let revision = 0;
   // False when the browser gives no IndexedDB: books then live for this visit only.
   let persistent = true;
   // Set when another tab took the library over: this one must stop writing.
@@ -36,39 +39,53 @@ export function createStore() {
   };
 
   const saveOrder = () => {
-    if (frozen) return;
+    if (frozen || !persistent) return;
     try {
-      localStorage.setItem(ORDER_KEY, JSON.stringify(books.map((book) => book.id)));
+      const ids = books.map((book) => book.id);
+      for (const [index, id] of unresolved) ids.splice(index, 0, id);
+      localStorage.setItem(ORDER_KEY, JSON.stringify(ids));
     } catch (error) {
       // Private mode: the order is kept for this visit only.
     }
   };
 
   const persist = (book) => {
-    if (frozen) return;
-    storage.saveBook(deepClone(book)).then(
+    const id = book.id;
+    if (frozen || removing.has(id)) return;
+    // Only the latest revision of this particular volume can set its
+    // status. A successful save of a neighbour cannot clear its warning.
+    const token = ++revision;
+    pending.set(id, token);
+    const write = storage.saveBook(deepClone(book));
+    writes.add(write);
+    write.then(
       () => {
-        if (saveError) {
-          saveError = null;
-          emit("save-state", { ok: true });
-        }
+        writes.delete(write);
+        if (pending.get(id) !== token) return;
+        pending.delete(id);
+        if (failed.delete(id)) emit("save-state", { id, ok: true });
         emit("saved", { book, persistent });
       },
       (error) => {
-        saveError = error;
-        emit("save-state", { ok: false, error });
+        writes.delete(write);
+        if (pending.get(id) !== token) return;
+        pending.delete(id);
+        failed.add(id);
+        emit("save-state", { id, ok: false, error });
       }
     );
   };
 
   const savers = new Map();
   const scheduleSave = (book) => {
+    if (frozen || removing.has(book.id)) return;
     if (!savers.has(book.id)) {
       savers.set(book.id, debounce(() => {
         const current = books.find((candidate) => candidate.id === book.id);
         if (current) persist(current);
       }, 450));
     }
+    pending.set(book.id, ++revision);
     emit("saving", { book });
     savers.get(book.id)();
   };
@@ -76,6 +93,14 @@ export function createStore() {
   const track = (id) => {
     if (!history.has(id)) history.set(id, { undo: [], redo: [], lastKey: null, lastAt: 0 });
     return history.get(id);
+  };
+
+  const restore = (book, snapshot) => {
+    Object.keys(book).forEach((property) => { delete book[property]; });
+    Object.assign(book, JSON.parse(snapshot));
+    scheduleSave(book);
+    emit("change", { book, dirty: ["all"], restored: true });
+    emit("history", { id: book.id });
   };
 
   return {
@@ -86,6 +111,20 @@ export function createStore() {
 
     get persistent() {
       return persistent;
+    },
+
+    get hasFailedSaves() { return failed.size > 0; },
+    get frozen() { return frozen; },
+
+    saveStatus(id) {
+      return pending.has(id) ? "saving" : failed.has(id) ? "error" : "saved";
+    },
+
+    retry() {
+      for (const id of failed) {
+        const book = this.get(id);
+        if (book && !pending.has(id)) persist(book);
+      }
     },
 
     on(event, listener) {
@@ -105,10 +144,20 @@ export function createStore() {
         stored = [];
       }
       stored.forEach((value) => {
-        const book = normalizeBook(value);
-        if (book) books.push(book);
+        try {
+          const book = value?.version > SCHEMA_VERSION ? null : normalizeBook(value);
+          if (!book || book.id !== value.id) throw new Error("Unreadable volume");
+          books.push(book);
+        } catch (error) {
+          // Keep the original record, its order and its images untouched.
+          this.readError = error;
+        }
       });
       const rank = new Map(readOrder().map((id, index) => [id, index]));
+      if (this.readError) {
+        const known = new Set(books.map((book) => book.id));
+        for (const [id, index] of rank) if (!known.has(id)) unresolved.set(index, id);
+      }
       books.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || (a.createdAt || 0) - (b.createdAt || 0));
       return books;
     },
@@ -122,6 +171,7 @@ export function createStore() {
     },
 
     add(book, index = books.length) {
+      if (frozen) return null;
       books.splice(index, 0, book);
       persist(book);
       saveOrder();
@@ -129,14 +179,37 @@ export function createStore() {
       return book;
     },
 
-    remove(id) {
-      const index = books.findIndex((book) => book.id === id);
-      if (index < 0) return null;
-      const [book] = books.splice(index, 1);
-      history.delete(id);
+    async append(volumes, pictures, index = books.length) {
+      if (frozen) throw new Error("Library already moved");
+      const write = storage.appendLibrary(deepClone(volumes), pictures);
+      writes.add(write);
+      try { await write; } finally { writes.delete(write); }
+      if (frozen) return false;
+      books.splice(index, 0, ...volumes);
+      saveOrder();
+      volumes.forEach((book, i) => emit("add", { book, index: index + i }));
+      return true;
+    },
+
+    async remove(id) {
+      if (frozen || removing.has(id) || !this.get(id)) return null;
+      removing.add(id);
       savers.get(id)?.cancel();
+      try {
+        await storage.deleteBook(id);
+      } catch (error) {
+        removing.delete(id);
+        if (pending.has(id)) scheduleSave(this.get(id));
+        throw error;
+      }
+      removing.delete(id);
+      const index = books.findIndex((book) => book.id === id);
+      if (frozen || index < 0) return null;
+      const [book] = books.splice(index, 1);
+      pending.delete(id);
+      if (failed.delete(id)) emit("save-state", { id, ok: true });
+      history.delete(id);
       savers.delete(id);
-      if (!frozen) storage.deleteBook(id).catch(() => {});
       saveOrder();
       emit("remove", { book, index });
       return book;
@@ -144,6 +217,7 @@ export function createStore() {
 
     /** Move a book to another place on the shelf. */
     move(id, index) {
+      if (frozen) return;
       const from = books.findIndex((book) => book.id === id);
       if (from < 0) return;
       const to = Math.max(0, Math.min(books.length - 1, index));
@@ -160,6 +234,7 @@ export function createStore() {
      * window collapse into one undo step (slider drags, typing).
      */
     update(id, mutate, { dirty = ["all"], key = null, record = true } = {}) {
+      if (frozen || removing.has(id)) return;
       const book = this.get(id);
       if (!book) return;
       perf.edit();
@@ -190,7 +265,26 @@ export function createStore() {
       return Boolean(history.get(id)?.redo.length);
     },
 
+    // A cancelled stroke must leave no footprint in either direction.
+    // The history holds immutable strings, so shallow copies suffice.
+    gesture(id) {
+      const token = Symbol();
+      const entry = track(id);
+      const undo = entry.undo.slice(), redo = entry.redo.slice();
+      return {
+        token,
+        cancel: () => {
+          const book = this.get(id);
+          if (frozen || !book || removing.has(id) || entry.lastKey !== token) return;
+          const snapshot = entry.undo.at(-1);
+          Object.assign(entry, { undo, redo, lastKey: null });
+          restore(book, snapshot);
+        }
+      };
+    },
+
     step(id, direction) {
+      if (frozen || removing.has(id)) return false;
       const book = this.get(id);
       const entry = history.get(id);
       if (!book || !entry) return false;
@@ -198,18 +292,20 @@ export function createStore() {
       const to = direction < 0 ? entry.redo : entry.undo;
       if (!from.length) return false;
       to.push(JSON.stringify(book));
-      const snapshot = JSON.parse(from.pop());
-      Object.keys(book).forEach((property) => { delete book[property]; });
-      Object.assign(book, snapshot);
       entry.lastKey = null;
-      scheduleSave(book);
-      emit("change", { book, dirty: ["all"], restored: true });
-      emit("history", { id });
+      restore(book, from.pop());
       return true;
     },
 
     flush() {
       if (!frozen) savers.forEach((saver) => saver.flush());
+    },
+
+    async readyToYield() {
+      this.flush();
+      await Promise.allSettled([...writes]);
+      return !frozen && (persistent || !books.length) && !removing.size
+        && !writes.size && !pending.size && !failed.size;
     },
 
     /** Stop writing: another tab now owns the library. Pending saves are dropped. */

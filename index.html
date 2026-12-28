@@ -16,21 +16,28 @@
        a print sheet and switched on when it arrives. -->
   <link
     data-fonts
+    onerror="this.dataset.failed='true'"
     media="print"
     onload="this.media='all'"
     href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&amp;family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600&amp;family=DM+Serif+Display:ital@0;1&amp;family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&amp;family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&amp;family=Inter:wght@400;500;600;700&amp;family=Italiana&amp;family=Jost:ital,wght@0,300;0,400;0,500;0,600;1,400&amp;family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&amp;family=Noto+Sans+SC:wght@400;500;700&amp;family=Noto+Serif+SC:wght@400;500;600;700&amp;family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&amp;family=Space+Grotesk:wght@400;500;600;700&amp;family=Bodoni+Moda:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&amp;family=Fraunces:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&amp;family=Marcellus&amp;family=Pinyon+Script&amp;family=Special+Elite&amp;family=Ma+Shan+Zheng&amp;family=ZCOOL+XiaoWei&amp;family=Long+Cang&amp;display=swap"
     rel="stylesheet"
   >
   <link rel="stylesheet" href="./styles/app.css">
+  <link rel="stylesheet" href="./styles/reading.css">
+  <link rel="stylesheet" href="./styles/catalog.css">
+  <link rel="preload" as="image" href="./assets/study.webp">
+  <link rel="preload" as="image" href="./assets/crane.webp">
+  <link rel="preload" as="image" href="./assets/walnut.webp">
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+        "three": "./assets/vendor/three-0.165.0/build/three.module.min.js",
+        "three/addons/": "./assets/vendor/three-0.165.0/examples/jsm/"
       }
     }
   </script>
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js">
+  <link rel="modulepreload" href="./assets/vendor/three-0.165.0/build/three.module.min.js">
+  <link rel="modulepreload" href="./assets/vendor/three-0.165.0/examples/jsm/lights/RectAreaLightUniformsLib.js">
   <link rel="modulepreload" href="./src/engine.js">
 </head>
 <body>
@@ -41,8 +48,12 @@
 
     <header class="masthead" aria-label="Folio Atelier">
       <div class="masthead__identity">
+        <svg class="atelier-mark" viewBox="0 0 48 42" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round">
+          <path d="M24 36Q18 31 3 31V12Q15 13 24 26Q33 13 45 12V31Q30 31 24 36Z"/>
+          <path d="M24 36Q20 28 8 26V7Q20 12 24 26Q28 12 40 7V26Q28 28 24 36ZM24 26V36M3 35Q17 35 24 39Q31 35 45 35"/>
+          <path d="M24 1Q24 8 30 9Q24 10 24 17Q24 10 18 9Q24 8 24 1Z" fill="currentColor" stroke="none"/>
+        </svg>
         <strong>Folio Atelier</strong>
-        <span data-i18n>A personal 3D bookmaking studio</span>
       </div>
       <div class="masthead__index">
         <span id="library-count">An empty shelf</span>
@@ -54,19 +65,29 @@
       <button class="lang-toggle" id="lang-toggle" type="button" aria-label="Switch language" data-i18n-attrs="aria-label">
         <span data-lang="en">EN</span><i aria-hidden="true">/</i><span data-lang="zh">中</span>
       </button>
-      <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Mute sound" aria-pressed="false">
-        <svg viewBox="0 0 18 18" aria-hidden="true">
-          <path d="M3.25 7.1h2.4L9 4.35v9.3L5.65 10.9h-2.4z"></path>
-          <g class="audio-icon__waves">
-            <path d="M11.35 6.25c.72.72 1.08 1.64 1.08 2.75s-.36 2.03-1.08 2.75"></path>
-            <path d="M13.55 4.45c1.18 1.19 1.77 2.7 1.77 4.55s-.59 3.36-1.77 4.55"></path>
-          </g>
-          <g class="audio-icon__mute">
-            <path d="m11.4 7 3.2 4"></path>
-            <path d="m14.6 7-3.2 4"></path>
-          </g>
-        </svg>
-      </button>
+      <div class="audio-switches" id="audio-switches">
+        <button class="audio-toggle" id="music-toggle" type="button" aria-label="Background music" data-i18n-attrs="aria-label" aria-pressed="true">
+          <svg viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M6.2 12.3V4.6L14 2.7v7.9M6.2 7.2 14 5.3"></path>
+            <ellipse cx="4.2" cy="12.8" rx="2.05" ry="1.6" fill="currentColor"></ellipse>
+            <ellipse cx="12" cy="11" rx="2.05" ry="1.6" fill="currentColor"></ellipse>
+            <path class="music-off" d="M2 2l14 14"></path>
+          </svg>
+        </button>
+        <button class="audio-toggle" id="audio-toggle" type="button" aria-label="Mute sound" aria-pressed="false">
+          <svg viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M3.25 7.1h2.4L9 4.35v9.3L5.65 10.9h-2.4z"></path>
+            <g class="audio-icon__waves">
+              <path d="M11.35 6.25c.72.72 1.08 1.64 1.08 2.75s-.36 2.03-1.08 2.75"></path>
+              <path d="M13.55 4.45c1.18 1.19 1.77 2.7 1.77 4.55s-.59 3.36-1.77 4.55"></path>
+            </g>
+            <g class="audio-icon__mute">
+              <path d="m11.4 7 3.2 4"></path>
+              <path d="m14.6 7-3.2 4"></path>
+            </g>
+          </svg>
+        </button>
+      </div>
       <label>
         <span class="sr-only" id="audio-status">Sound ready</span>
         <span class="audio-volume" id="audio-volume"></span>
@@ -80,26 +101,79 @@
 
     <!-- First visit: nothing on the shelf yet. -->
     <section class="empty-state" id="empty-state" aria-labelledby="empty-title" hidden>
-      <p class="eyebrow" data-i18n>Your shelf is empty</p>
-      <h1 class="empty-state__title" id="empty-title" data-i18n="html">Craft a book that is<br><em>entirely yours.</em></h1>
-      <p class="empty-state__deck" data-i18n>
-        Choose a cloth, press a title in foil, set the pages inside —
-        then open it and turn them. Every book you make is kept here.
-      </p>
-      <div class="empty-state__actions">
-        <button class="pill-button pill-button--solid" id="create-first" type="button" data-i18n>Create your first book</button>
-        <button class="link-button" id="import-first" type="button" data-i18n>Import a .folio file</button>
+      <div class="invitation">
+        <h1 class="empty-state__title" id="empty-title" data-i18n="html">Bind your <br>own story.</h1>
+        <p class="empty-state__deck" data-i18n>Choose the cloth, press your title in gold and fill the pages. Keep every volume on your own shelf.</p>
+        <div class="empty-state__actions">
+          <button class="pill-button pill-button--solid" id="create-first" type="button">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16M2 10h16"/></svg>
+            <span data-i18n>Create your first book</span>
+          </button>
+          <button class="link-button" id="import-first" type="button" data-i18n>Import a book or manuscript</button>
+        </div>
       </div>
+      <div class="specimens" role="group" aria-label="Sample bindings" data-i18n-attrs="aria-label">
+        <button class="round-button" id="specimen-prev" type="button" aria-label="Previous binding" data-i18n-attrs="aria-label">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3.5 5 8l5.5 4.5"/></svg>
+        </button>
+        <button id="specimen-choice" type="button" aria-haspopup="dialog">
+          <span class="specimen-label"><strong id="specimen-name" aria-live="polite"></strong>
+            <small data-i18n>Read sample</small>
+          </span>
+          <span id="specimen-craft"></span>
+        </button>
+        <button class="round-button" id="specimen-next" type="button" aria-label="Next binding" data-i18n-attrs="aria-label">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 3.5 5.5 4.5-5.5 4.5"/></svg>
+        </button>
+      </div>
+      <p class="handle-hint">
+        <svg viewBox="0 0 28 18" width="28" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4C-4 5 0 14 14 14s18-9 4-10M8 10l3 4-4 3"/></svg>
+        <span data-i18n>Drag the book to turn it</span>
+      </p>
     </section>
 
     <!-- The shelf. -->
+    <nav class="shelf-tools" id="shelf-tools" aria-label="Your shelf" data-i18n-attrs="aria-label" hidden>
+      <div id="carry-label" role="status" aria-live="polite">
+        <strong></strong><span data-i18n>Hold at the edge to scroll</span>
+      </div>
+      <div class="shelf-tools__bar">
+        <button id="layout-covers" type="button" aria-pressed="true" aria-label="Covers" data-i18n-attrs="aria-label">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4.5" y="2.25" width="11" height="15.5" rx="1.2"/><path d="M7.5 2.5v15M1.5 4.5v11m17-11v11"/></svg>
+          <span data-i18n>Covers</span>
+        </button>
+        <button id="layout-spines" type="button" aria-pressed="false" aria-label="Spines" data-i18n-attrs="aria-label">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h3v13H2zm5-2h3v15H7zm5 2 3-.7 3.3 13-3 .7zM2 7h3m2 7h3"/></svg>
+          <span data-i18n>Spines</span>
+        </button>
+        <i aria-hidden="true"></i>
+        <button id="find-book" type="button" aria-haspopup="dialog" aria-controls="finder" title="/" aria-label="Find a book" data-i18n-attrs="aria-label">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6"/><path d="m13 13 4.5 4.5"/></svg>
+          <span data-i18n>Catalogue</span>
+        </button>
+        <button id="room-button" type="button" aria-expanded="false" aria-controls="room-panel" aria-label="Room" data-i18n-attrs="aria-label">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 11h16L14.5 3h-9zM10 11v6M6 17h8m1-6v3"/></svg>
+          <span data-i18n>Room</span>
+        </button>
+        <button id="backup-tip" type="button" aria-controls="notice" aria-expanded="false" aria-label="Backup reminder" title="Backup reminder" data-i18n-attrs="aria-label title" hidden>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 15c4-4-1-11 8-12s4 8 8 12zM8 17a2 2 0 0 0 4 0"/></svg>
+        </button>
+      </div>
+      <div class="room-panel" id="room-panel" role="group" aria-label="Room" data-i18n-attrs="aria-label" data-scroll hidden></div>
+    </nav>
     <section class="browse-ui" id="browse-ui" aria-label="Your shelf" data-i18n-attrs="aria-label" hidden>
       <div class="selection">
         <span class="counter" id="counter">01 / 01</span>
         <div class="selection__copy">
           <h1 class="selection__title" id="selection-title"></h1>
           <p class="selection__note" id="selection-note"></p>
-          <div class="selection__actions">
+        </div>
+        <div class="volume-menu">
+          <button class="round-button" id="volume-options" type="button" aria-expanded="false" aria-controls="volume-actions" aria-label="Book options" data-i18n-attrs="aria-label">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h.1M10 10h.1M17 10h.1" style="stroke-width:3"/></svg>
+          </button>
+          <div class="selection__actions" id="volume-actions" data-scroll hidden>
+            <button class="link-button" id="favorite-book" type="button" aria-pressed="false" data-i18n>Add to favorites</button>
             <button class="link-button" id="duplicate-book" type="button" data-i18n>Duplicate</button>
             <button class="link-button" id="export-book" type="button" data-i18n>Export</button>
             <button class="link-button link-button--danger" id="delete-book" type="button" data-i18n>Delete</button>
@@ -111,19 +185,29 @@
         <button class="round-button" id="previous" type="button" aria-label="Previous book" data-i18n-attrs="aria-label">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10.5 3.5-4.5 4.5 4.5 4.5"></path></svg>
         </button>
-        <button class="pill-button" id="inspect" type="button" data-i18n>Open</button>
+        <button class="pill-button" id="inspect" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m3 13 11-11 4 4L7 17l-5 1zM12 4l4 4M3 13l4 4"/></svg>
+          <span data-i18n>Atelier</span>
+        </button>
+        <button class="pill-button pill-button--solid" id="read-volume" type="button">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 5C7 3 5 3 1.5 3.5V16c3.5-.5 5.5-.5 8.5 1.5C13 15.5 15 15.5 18.5 16V3.5C15 3 13 3 10 5v12.5"/></svg>
+          <span data-i18n>Read</span>
+        </button>
         <button class="round-button" id="next" type="button" aria-label="Next book" data-i18n-attrs="aria-label">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 3.5 4.5 4.5-4.5 4.5"></path></svg>
         </button>
       </div>
 
       <nav class="index-nav" aria-label="Library" data-i18n-attrs="aria-label">
-        <div class="room-panel" id="room-panel" role="group" aria-label="Room" data-i18n-attrs="aria-label" hidden></div>
         <div class="index-nav__actions">
-          <button class="link-button" id="find-book" type="button" aria-haspopup="dialog" aria-controls="finder" title="/" data-i18n>Find</button>
-          <button class="link-button" id="room-button" type="button" aria-expanded="false" aria-controls="room-panel" data-i18n>Room</button>
-          <button class="link-button" id="import-book" type="button" data-i18n>Import</button>
-          <button class="link-button" id="export-library" type="button" data-i18n>Export all</button>
+          <button class="link-button" id="import-book" type="button" aria-label="Import" title="Import" data-i18n-attrs="aria-label title">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 12v5h16v-5M10 2v11M6 9l4 4 4-4"/></svg>
+            <span data-i18n>Import</span>
+          </button>
+          <button class="link-button" id="export-library" type="button" aria-label="Export all" title="Export all" data-i18n-attrs="aria-label title">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 12v5h16v-5M10 2v11M6 6l4-4 4 4"/></svg>
+            <span data-i18n>Export all</span>
+          </button>
           <button class="pill-button pill-button--solid" id="new-book" type="button">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
             <span data-i18n>New book</span>
@@ -284,6 +368,9 @@
       </div>
     </section>
 
+    <!-- Reading tools also work from the keyboard once the controls fade. -->
+    <nav class="reading-tools" id="reading-tools" aria-label="Reading controls" data-i18n-attrs="aria-label" hidden></nav>
+    <div class="desk-caption" id="desk-caption" aria-hidden="true" hidden></div>
     <!-- Reading controls, under the book while it is in the atelier. -->
     <div class="reader-bar" id="reader-bar" role="group" aria-label="Reading controls" data-i18n-attrs="aria-label" aria-hidden="true" inert>
       <button class="round-button" id="previous-page" type="button" aria-label="Previous page" data-i18n-attrs="aria-label" disabled>
@@ -302,13 +389,28 @@
         <span id="reading-mode-label" data-i18n>Read</span>
       </button>
       <button class="link-button" id="toggle-book" type="button" aria-pressed="false" data-i18n>Open book</button>
-      <button class="link-button" id="reset-view" type="button" data-i18n>Reset view</button>
+      <button class="link-button" id="view-painting" type="button" hidden aria-label="Reveal the painting" data-i18n-attrs="aria-label title" title="Reveal the painting">
+        <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1.5 4h15v10h-15ZM2 11l4.5-4.5 4 4 2-2 3.5 3.5M2 16h14M13 6h.2"/></svg>
+        <span data-i18n>Edge art</span>
+      </button>
+      <button class="icon-button" id="reset-view" type="button" aria-label="Reset view" title="Reset view" data-i18n-attrs="title aria-label">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.5a5.8 5.8 0 1 1 .4 4M2.5 2.5v4h4"></path></svg>
+      </button>
     </div>
 
     <dialog class="sheet" id="new-book-dialog" aria-labelledby="new-book-title">
       <form class="sheet__form" id="new-book-form" method="dialog" data-scroll>
+        <figure class="binding-proof">
+          <span class="binding-proof__index" aria-hidden="true">
+            <svg viewBox="0 0 48 17"><path d="M0 8.5H14M34 8.5H48M19 8.5Q24 7 24 1Q24 7 29 8.5Q24 10 24 16Q24 10 19 8.5ZM15 8.5L17 7L19 8.5L17 10ZM29 8.5L31 7L33 8.5L31 10Z" /></svg>
+            <span id="new-book-index"></span>
+          </span>
+          <div class="binding-proof__book">
+            <canvas id="new-book-proof" width="480" height="720" aria-hidden="true"></canvas>
+          </div>
+          <figcaption id="new-book-binding"></figcaption>
+        </figure>
         <header class="sheet__header">
-          <p class="eyebrow" data-i18n>A new volume</p>
           <h2 id="new-book-title" data-i18n>Begin a book</h2>
           <button class="icon-button sheet__close" type="button" value="cancel" id="new-book-cancel" aria-label="Cancel" data-i18n-attrs="aria-label">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"></path></svg>
@@ -324,14 +426,12 @@
             <input class="field__input" id="new-book-author" name="author" type="text" maxlength="60" placeholder="Your name" data-i18n-attrs="placeholder" autocomplete="off">
           </label>
         </div>
-        <fieldset class="sheet__presets">
+        <section class="sheet__presets" aria-label="Starting binding" data-i18n-attrs="aria-label">
           <div class="sheet__presets-head">
-            <legend class="field__label" data-i18n>Start from a binding — everything can be changed later</legend>
             <div class="preset-themes" id="new-book-themes" role="tablist" aria-label="Binding themes" data-i18n-attrs="aria-label"></div>
           </div>
-          <p class="preset-theme-note" id="new-book-theme-note"></p>
-          <div class="preset-grid" id="new-book-presets" role="radiogroup" aria-label="Starting binding" data-i18n-attrs="aria-label"></div>
-        </fieldset>
+          <div class="preset-grid" id="new-book-presets" role="radiogroup" aria-label="Starting binding" data-scroll data-i18n-attrs="aria-label"></div>
+        </section>
         <footer class="sheet__footer">
           <div class="preset-summary">
             <div class="preset-summary__line">
@@ -340,7 +440,10 @@
             </div>
             <div class="preset-tags" id="new-book-tags"></div>
           </div>
-          <button class="pill-button pill-button--solid" type="submit" value="create" data-i18n>Create book</button>
+          <button class="pill-button pill-button--solid" type="submit" value="create">
+            <span data-i18n>Create book</span>
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h13m-5-5 5 5-5 5"/></svg>
+          </button>
         </footer>
       </form>
     </dialog>
@@ -358,24 +461,44 @@
       </form>
     </dialog>
 
-    <input id="import-file" type="file" accept=".folio,.json,application/json" hidden>
+    <input id="import-file" type="file" accept=".folio,.json,.txt,.md,.markdown,application/json,text/plain,text/markdown" hidden>
     <input id="image-file" type="file" accept="image/*" hidden>
     <input id="manuscript-file" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
 
-    <!-- Find a book on the shelf by its title, author or words inside. -->
-    <div class="finder" id="finder" role="dialog" aria-label="Find a book" data-i18n-attrs="aria-label" hidden>
-      <label class="finder__field">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"></circle><path d="m10.4 10.4 3.6 3.6"></path></svg>
-        <span class="sr-only" data-i18n>Find a book</span>
-        <input class="finder__input" id="finder-input" type="text" role="combobox" aria-expanded="true" aria-controls="finder-results" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Title, author or words inside" data-i18n-attrs="placeholder">
-        <kbd>Esc</kbd>
-      </label>
-      <ol class="finder__results" id="finder-results" role="listbox" aria-label="Books found" data-i18n-attrs="aria-label" data-scroll></ol>
+    <dialog class="sheet finder" id="finder" aria-labelledby="catalog-title">
+      <header class="catalog-head">
+        <h2 id="catalog-title" data-i18n>Catalogue</h2>
+        <button class="link-button" id="browse-editions" aria-haspopup="dialog" type="button" data-i18n>Samples</button>
+        <div class="finder__field">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"></circle><path d="m10.4 10.4 3.6 3.6"></path></svg>
+          <label class="sr-only" for="finder-input" data-i18n>Find a book</label>
+          <input class="finder__input" id="finder-input" type="text" aria-controls="finder-results" autocomplete="off" spellcheck="false" placeholder="Title, author, text or note" data-i18n-attrs="placeholder">
+          <button class="icon-button" type="button" id="finder-clear" aria-label="Clear search" data-i18n-attrs="aria-label" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M4 12l8-8"/></svg>
+          </button>
+        </div>
+        <button class="icon-button" type="button" id="finder-close" aria-label="Close" data-i18n-attrs="aria-label">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10M3 13 13 3"/></svg>
+        </button>
+      </header>
+      <div class="catalog-row">
+        <div class="catalog-tabs" id="catalog-tabs" role="group" aria-label="Collections" data-i18n-attrs="aria-label">
+          <button type="button" data-filter="all" data-i18n>All</button>
+          <button type="button" data-filter="recent" data-i18n>Recent</button>
+          <button type="button" data-filter="favorites" data-i18n>Favorites</button>
+          <button type="button" data-filter="noted" data-i18n>Annotated</button>
+        </div>
+        <span id="catalog-count" role="status"></span>
+      </div>
+      <ol class="finder__results" id="finder-results" aria-label="Books found" data-i18n-attrs="aria-label" data-scroll></ol>
       <p class="finder__empty" id="finder-empty" hidden></p>
-    </div>
+      <p class="catalog-message" role="status" hidden></p>
+    </dialog>
 
-    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-    <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
+    <div class="messages">
+      <div class="notice" id="notice" role="status" aria-live="polite" hidden></div>
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
     <div class="sr-only" id="live-region" aria-live="polite"></div>
 
     <section class="static-fallback" id="static-fallback" aria-labelledby="fallback-title">

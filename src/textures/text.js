@@ -8,6 +8,37 @@ const NO_LINE_START = /^[,.;:!?%)\]}»”’、。，．；：！？）】》」
 
 export const isCjk = (text) => CJK.test(text || "");
 
+/**
+ * Keep opening and closing lines together where the measure permits it.
+ * A closing signature only needs room on the final page. Don't take its
+ * space out of every intervening page of a long letter.
+ */
+export function pageChunks(lines, first, next, reserve = 0) {
+  const chunks = [];
+  for (let start = 0; start < lines.length;) {
+    const capacity = Math.max(1, start ? next : first);
+    const remaining = lines.length - start;
+    let count = Math.min(capacity, remaining);
+    if (count === remaining && count + reserve > capacity && count > 1) {
+      count = Math.max(1, count - Math.min(3, Math.ceil(count / 2)));
+    }
+    if (count < remaining) {
+      if (count > 2 && remaining - count === 1) count--;
+      // A continued paragraph should neither start nor end with a single
+      // line. A paragraph of three lines moves intact if there is room.
+      while (count > 2) {
+        const end = start + count;
+        const last = lines[end - 1];
+        if (last.ornament || (!last.last && (lines[end - 2].last || lines[end].last))) count--;
+        else break;
+      }
+    }
+    chunks.push(lines.slice(start, start + count));
+    start += count;
+  }
+  return chunks;
+}
+
 // A single short inscription stays intact. For a long one, balance the
 // two columns in measured advances, keeping words and punctuation together.
 export function pairColumns(text, measure, limit) {
@@ -121,6 +152,73 @@ export function drawLine(ctx, line, x, y, { align = "left", maxWidth = 0, justif
   });
 }
 
+let segmenter;
+// A soft cost, never a prohibition. Very narrow spines may need every break.
+function breakCosts(words) {
+  const costs = new Float64Array(words.length);
+  if (!Intl.Segmenter || !words.some((word) => /\p{Script=Han}/u.test(word.text))) return costs;
+  segmenter ??= new Intl.Segmenter("zh", { granularity: "word" });
+  const text = words.map((word) => (word.space ? " " : "") + word.text).join("");
+  const boundaries = new Set(Array.from(segmenter.segment(text), (entry) => entry.index));
+  let pos = 0;
+  words.forEach((word, i) => {
+    if (word.space) pos++;
+    if (i && !word.space) {
+      const em = word.width / Array.from(word.text).length;
+      if (!boundaries.has(pos)) costs[i] = 3.2 * em * em;
+      else if (/^[的地得之]/.test(word.text)) costs[i] = em * em;
+    }
+    pos += word.text.length;
+  });
+  return costs;
+}
+
+// Balance short inscriptions only. Keep the measured size and row count so
+// existing anchors, pagination, ink, stamping and automatic fitting agree.
+function balanceDisplay(ctx, lines, maxWidth) {
+  const rows = lines.length;
+  if (rows < 2 || rows > 6 || lines.slice(0, -1).some((line) => line.last)) return lines;
+  const words = lines.flatMap((line) => line.tokens);
+  const n = words.length;
+  if (n > 160 || rows >= n) return lines;
+  const space = ctx.measureText(" ").width;
+  const extents = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) extents[i + 1] = extents[i] + words[i].width + (words[i].space ? space : 0);
+  const width = (i, j) => extents[j] - extents[i] - (words[i].space ? space : 0);
+  const target = extents[n] / rows;
+  const penalties = breakCosts(words);
+  const prev = new Int16Array(rows * (n + 1));
+  let best = new Float64Array(n + 1).fill(Infinity);
+  best[0] = 0;
+  for (let row = 0; row < rows; row++) {
+    const costs = new Float64Array(n + 1).fill(Infinity);
+    for (let j = row + 1; j <= n - (rows - 1 - row); j++) {
+      for (let i = j - 1; i >= row; i--) {
+        const extent = width(i, j);
+        if (extent > maxWidth + .01) break;
+        if (!Number.isFinite(best[i])) continue;
+        if (i && (NO_LINE_START.test(words[i].text) || OPEN.test(words[i - 1].text))) continue;
+        const score = best[i] + (extent - target) ** 2 + penalties[i];
+        if (score < costs[j]) {
+          costs[j] = score;
+          prev[row * (n + 1) + j] = i;
+        }
+      }
+    }
+    best = costs;
+  }
+  if (!Number.isFinite(best[n])) return lines;
+  const result = [];
+  let end = n;
+  for (let row = rows - 1; row >= 0; row--) {
+    const start = prev[row * (n + 1) + end];
+    const tokens = words.slice(start, end).map((word, i) => ({ ...word, lead: i && word.space ? space : 0 }));
+    result.unshift({ tokens, width: width(start, end), last: end === n });
+    end = start;
+  }
+  return result;
+}
+
 /**
  * Fit display text into a box by reducing its size until it needs no more
  * than `maxLines` lines and no single token overflows.
@@ -148,5 +246,5 @@ export function fitDisplayText(ctx, text, { size, maxWidth, maxLines = 3, minSca
     setFont(current);
     lines = breakText(ctx, text, maxWidth);
   }
-  return { size: current, lines };
+  return { size: current, lines: balanceDisplay(ctx, lines, maxWidth) };
 }

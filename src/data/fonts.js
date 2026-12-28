@@ -143,7 +143,7 @@ const stylesheetLoaded = new Promise((resolve) => {
     fontListeners.forEach((listener) => listener(fontEpoch));
   };
   const link = document.querySelector("link[data-fonts]");
-  if (!link || link.sheet) done();
+  if (!link || link.sheet || link.dataset.failed) done();
   else {
     link.addEventListener("load", done, { once: true });
     link.addEventListener("error", done, { once: true });

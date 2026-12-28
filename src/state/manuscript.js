@@ -4,6 +4,24 @@
 const CJK = /[　-〿㐀-鿿豈-﫿＀-￯]/;
 const INDENT = /^(　|\t| {2,})/;
 
+export const isManuscript = (name) => /\.(txt|md|markdown)$/i.test(name);
+export const isMarkdownFile = (text, name) => /\.(md|markdown)$/i.test(name) || /^#{1,6}\s+\S/m.test(text);
+
+// UTF-8 first, honour a UTF-16 BOM. Windows-era .txt files may have no
+// unambiguous encoding. Let the reader choose by looking at the same proof.
+export function manuscriptEncodings(bytes) {
+  if (bytes[0] === 255 && bytes[1] === 254) return ["utf-16le"];
+  if (bytes[0] === 254 && bytes[1] === 255) return ["utf-16be"];
+  for (const encoding of ["utf-8", "gb18030", "big5", "windows-1252"]) {
+    try {
+      new TextDecoder(encoding, { fatal: true }).decode(bytes);
+      return encoding === "utf-8" ? [encoding]
+        : [encoding, ...["gb18030", "big5", "windows-1252"].filter((name) => name !== encoding)];
+    } catch { /* Try the next encoding without inserting replacement characters. */ }
+  }
+  return [];
+}
+
 // Plain-text headings: a short line on its own that reads like one.
 const PART_LINE = /^(part|book)\s+[\wⅠ-ⅿ]+\b.{0,60}$|^第[\s\d一二三四五六七八九十百千零〇两]+[卷部篇集](\s.*|[:：].*)?$/i;
 const CHAPTER_LINE = new RegExp([
@@ -28,7 +46,8 @@ function plain(line) {
   return line
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>]+>/g, "")
+    .replace(/<https?:\/\/[^>]+>/g, (url) => url.slice(1, -1))
+    .replace(/<\/?[a-zA-Z][\w-]*(?:\s[^<>]*?)?\/?>/g, "")
     .replace(/(\*\*|__)(.+?)\1/g, "$2")
     .replace(/(^|[^\w*])\*(?!\s)([^*]+?)\*(?!\w)/g, "$1$2")
     .replace(/(^|\W)_(?!\s)([^_]+?)_(?!\w)/g, "$1$2")
@@ -115,7 +134,7 @@ function paragraphs(lines, style, markdown) {
 export function parseManuscript(source, { name = "", markdown = null } = {}) {
   const text = String(source || "").replace(/^﻿/, "").replace(/\r\n?/g, "\n");
   const lines = text.split("\n");
-  const isMarkdown = markdown ?? (/\.(md|markdown)$/i.test(name) || /^#{1,6}\s+\S/m.test(text));
+  const isMarkdown = markdown ?? isMarkdownFile(text, name);
   const fallbackTitle = name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
 
   // Find the headings: [line index, level, title].
@@ -161,7 +180,11 @@ export function parseManuscript(source, { name = "", markdown = null } = {}) {
   const sections = [];
   const style = lineStyle(lines, isMarkdown);
   const bodyOf = (from, to) => paragraphs(lines.slice(from, to), style, isMarkdown);
-  const opening = bodyOf(titleLine + 1, headings.length ? headings[0][0] : lines.length);
+  // A preface before a Markdown title is still part of the manuscript.
+  const opening = [
+    titleLine > 0 && bodyOf(0, titleLine),
+    bodyOf(titleLine + 1, headings.length ? headings[0][0] : lines.length)
+  ].filter(Boolean).join("\n\n");
   if (!headings.length) {
     if (opening) sections.push({ kind: "chapter", title: fallbackTitle, text: opening });
     return { sections, title };

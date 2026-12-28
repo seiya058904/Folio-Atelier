@@ -4,7 +4,7 @@
 import { uid } from "../util.js";
 import { deleteImage, listImageIds, loadImage, saveImage } from "./storage.js";
 
-const cache = new Map(); // id -> HTMLImageElement | "loading" | null
+const cache = new Map(); // id -> HTMLImageElement | Promise | null
 const waiters = new Map(); // id -> Set<fn>
 
 const MAX_EDGE = 2048;
@@ -54,30 +54,40 @@ export async function addImage(file) {
   return id;
 }
 
-/**
- * Synchronous lookup for painters. Returns the decoded image when ready,
- * otherwise null and starts loading; `onReady` fires once it can be drawn.
- */
-export function getImage(id, onReady) {
+// Painters and full-size previews share one read and decode, including
+// failures. Late completions cannot resurrect a removed or replaced blob.
+function lookup(id) {
   if (!id) return null;
-  const cached = cache.get(id);
-  if (cached && cached !== "loading") return cached;
-  if (cached === null) return null;
+  if (cache.has(id)) return cache.get(id);
+  const pending = loadImage(id)
+    .then((blob) => (blob ? decode(blob) : null))
+    .catch(() => null)
+    .then((image) => {
+      if (cache.get(id) !== pending) {
+        if (image) URL.revokeObjectURL(image.src);
+        return null;
+      }
+      cache.set(id, image);
+      const callbacks = waiters.get(id);
+      waiters.delete(id);
+      if (image) callbacks?.forEach((callback) => callback());
+      return image;
+    });
+  cache.set(id, pending);
+  return pending;
+}
+
+export async function readImage(id) {
+  return lookup(id);
+}
+
+/** Synchronous lookup for painters. `onReady` fires once the image can be drawn. */
+export function getImage(id, onReady) {
+  const cached = lookup(id);
+  if (!(cached instanceof Promise)) return cached;
   if (onReady) {
     if (!waiters.has(id)) waiters.set(id, new Set());
     waiters.get(id).add(onReady);
-  }
-  if (cached !== "loading") {
-    cache.set(id, "loading");
-    loadImage(id)
-      .then((blob) => (blob ? decode(blob) : null))
-      .catch(() => null)
-      .then((image) => {
-        cache.set(id, image);
-        const callbacks = waiters.get(id);
-        waiters.delete(id);
-        if (image) callbacks?.forEach((callback) => callback());
-      });
   }
   return null;
 }
@@ -86,15 +96,25 @@ export async function getImageBlob(id) {
   return loadImage(id);
 }
 
-export async function restoreImage(id, blob) {
-  await saveImage(id, blob);
+// Test before a restore, without retaining an entire archive in the image cache.
+export async function readableImage(blob) {
+  if (!blob?.size || !blob.type.startsWith("image/")) return false;
+  const image = await decode(blob);
+  if (!image) return false;
+  const ok = image.naturalWidth > 0 && image.naturalHeight > 0;
+  URL.revokeObjectURL(image.src);
+  return ok;
+}
+
+function evict(id) {
+  const cached = cache.get(id);
+  if (cached?.src) URL.revokeObjectURL(cached.src);
   cache.delete(id);
+  waiters.delete(id);
 }
 
 export function removeImage(id) {
-  const cached = cache.get(id);
-  if (cached && cached !== "loading") URL.revokeObjectURL(cached.src);
-  cache.delete(id);
+  evict(id);
   return deleteImage(id);
 }
 
@@ -117,6 +137,7 @@ export async function sweepImages(books) {
 export function bookImageIds(book) {
   const ids = new Set();
   if (book.front?.image?.id) ids.add(book.front.image.id);
+  if (book.details?.edge?.image) ids.add(book.details.edge.image);
   book.pages?.forEach((page) => { if (page.image) ids.add(page.image); });
   return [...ids];
 }

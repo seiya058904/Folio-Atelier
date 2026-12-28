@@ -7,6 +7,10 @@ const DB_VERSION = 1;
 const BOOKS = "books";
 const IMAGES = "images";
 
+// The benchmark drives actual editing controls. Even on the production
+// origin it must start with an empty shelf and never open the user's DB.
+export const benchmarkShelf = new URLSearchParams(globalThis.location?.search).has("bench");
+
 let dbPromise = null;
 let memory = null;
 // Called when another tab holds an older version of the database open and the
@@ -20,6 +24,7 @@ export function onStorageEvent(name, handler) {
 function openDb() {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve) => {
+    if (benchmarkShelf) return resolve(null);
     let request;
     try {
       request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -34,10 +39,11 @@ function openDb() {
     };
     request.onsuccess = () => {
       const db = request.result;
-      // A newer version opened in another tab: let it upgrade, and say so here.
+      // Once close() has been called even the current tab can no longer
+      // open a transaction. Let the editor flush its pending writes first.
       db.onversionchange = () => {
-        db.close();
-        handlers.versionchange?.();
+        if (handlers.versionchange) handlers.versionchange(() => db.close());
+        else db.close();
       };
       resolve(db);
     };
@@ -90,6 +96,38 @@ export function saveBook(book) {
   return run(BOOKS, "readwrite", (store, map) => (
     store ? store.put(book) : void map.set(book.id, book)
   ));
+}
+
+// An import is a single append. A quota error, ID collision or a failure
+// cloning one record must not leave half a library or orphan its pictures.
+export async function appendLibrary(books, pictures) {
+  const db = await openDb();
+  const records = Array.from(pictures, ([id, blob]) => ({ id, blob, type: blob.type }));
+  if (!db) {
+    const append = (name, items) => {
+      const next = new Map(memory[name]);
+      for (const item of items) {
+        if (next.has(item.id)) throw new Error("Duplicate record");
+        next.set(item.id, item);
+      }
+      return next;
+    };
+    memory = { [BOOKS]: append(BOOKS, books), [IMAGES]: append(IMAGES, records) };
+    return;
+  }
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([BOOKS, IMAGES], "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error("Import interrupted"));
+    try {
+      const volumes = tx.objectStore(BOOKS), images = tx.objectStore(IMAGES);
+      for (const record of records) images.add(record);
+      for (const book of books) volumes.add(book);
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
+  });
 }
 
 export function deleteBook(id) {

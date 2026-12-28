@@ -7,244 +7,161 @@
 <!-- project:start -->
 # Folio Atelier
 
-A personal 3D bookmaking studio. Choose a cloth, press a title in foil, set the pages inside, then open the book and turn them — in English or Simplified Chinese.
+Make a book, give it a place on your shelf and return to the sentence where you stopped. Folio Atelier runs in your browser, in English and Simplified Chinese.
 
-**[Open the studio](https://seiya058904.github.io/Folio-Atelier/)** · [Source](https://github.com/seiya058904/Folio-Atelier)
+**[Open the atelier](https://seiya058904.github.io/Folio-Atelier/)** · [中文界面](https://seiya058904.github.io/Folio-Atelier/?lang=zh) · [Source](https://github.com/seiya058904/Folio-Atelier)
 <!-- project:end -->
 
-<p align="center">
-  <a href="https://seiya058904.github.io/Folio-Atelier/">
-    <img src="docs/studio.png" width="100%" alt="Folio Atelier — a leather-bound book in the 3D studio with the design panel open" />
-  </a>
-</p>
+[![Moonrise, Winter Bloom and Landfall between brass bookends on a walnut shelf](docs/shelf.png)](https://seiya058904.github.io/Folio-Atelier/)
 
-<div align="center">
+> **Your books live in this browser.** Export a `.folio` backup before clearing site data or changing devices. For a personal backup, choose **Export all** and turn on **Include reading records** when offered.
 
-<h2>📖 Make a Book That Is Entirely Yours</h2>
+[First visit](#first-visit) · [Binding](#the-binding) · [Writing](#the-inside) · [Reading](#the-reading-desk) · [Backups](#backups-and-sharing) · [Run locally](#run-locally)
 
-<p><strong>Start from an empty shelf. Bind it. Letter it. Fill it. Open it.</strong></p>
+## First visit
 
-<p>A real-time 3D studio where every book is a hardcover with curved page-turn physics,<br>
-foil that catches the light, and typeset pages inside, kept on your own shelf in your browser.</p>
+For a short tour, choose **Read sample** below the first book. A lighthouse is coming down. Three people remember the same winter in *Moonrise*, *Winter Bloom* and *Landfall*. Each book contains a different letter and a card tucked inside its cover. Preview the stories freely. **Add & read** gives you an editable copy. Once you have a shelf, find the other two in **Catalogue → Samples**.
 
-<p>
-  <a href="https://seiya058904.github.io/Folio-Atelier/"><strong>▶ Enter the Studio</strong></a>
-  &nbsp;·&nbsp;
-  <a href="#the-binding">🧵 Binding</a>
-  &nbsp;·&nbsp;
-  <a href="#the-cover">🏷️ Cover</a>
-  &nbsp;·&nbsp;
-  <a href="#the-inside">📄 Inside</a>
-  &nbsp;·&nbsp;
-  <a href="#how-it-is-made">🛠️ How It Is Made</a>
-</p>
-
-<p><sub>3D HARDCOVERS &nbsp;·&nbsp; FOIL &amp; PATTERNS &nbsp;·&nbsp; REAL TYPESETTING &nbsp;·&nbsp; ENGLISH / SIMPLIFIED CHINESE &nbsp;·&nbsp; NO BUILD STEP</sub></p>
-
-</div>
-
----
-
-> **No account. No server. No install.**
->
-> Folio Atelier is a single static page. Books save automatically to your browser; export one book or the whole library as a `.folio` file to back it up or carry it elsewhere.
-
-## 🪑 From an Empty Shelf
-
-The first visit shows an empty walnut shelf and one invitation: create your first book. Type a title to preview it on twenty-six starting bindings. You can edit every binding and keep your words and pages when you switch.
+To start with your own words, choose **Create your first book** or **Import a book or manuscript**. Preview your title on 29 bindings across six collections, from paper and thread to lacquer and gold.
 
 <table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/binding-picker.png" alt="The Begin a book dialog with binding previews" />
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/shelf.png" alt="Two finished books standing on the walnut shelf" />
-    </td>
-  </tr>
-  <tr>
-    <td valign="top"><sub><strong>Begin a book</strong> — title, author, and a binding to start from.</sub></td>
-    <td valign="top"><sub><strong>Your shelf</strong> — orbit, duplicate, export, or open a volume.</sub></td>
-  </tr>
+<tr>
+<td width="50%"><img src="docs/binding-picker.png" alt="A proof of The Salt Garden on garnet silk beside the binding picker"></td>
+<td width="50%"><img src="docs/studio.png" alt="The design panel beside Moonrise, a blue binding with a gold crane"></td>
+</tr>
+<tr>
+<td><sub>Compare the same title across the collection.</sub></td>
+<td><sub>Inspect the grain, corner pieces and raised decoration in changing light.</sub></td>
+</tr>
 </table>
 
 <a id="the-binding"></a>
-## 🧵 The Binding
+## The binding
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🧶 Eighteen Covering Materials</h3>
-      <p><sub>BOOKCLOTH · BUCKRAM · LINEN · SILK · LEATHER · SUEDE · VELLUM · PAPER · VELVET · CANVAS · DENIM · CORK · SNAKESKIN · WOOD VENEER · ACRYLIC · WASHI · LACQUER · TWEED</sub></p>
-      <p>Full, quarter or half binding in two colours, each with its own grain and sheen. An <strong>Age</strong> control rubs the corners and fore-edge, fades the colour in the sun and wears the foil thin.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>✨ Nineteen Foils, Pressed in Relief</h3>
-      <p><sub>ANTIQUE GOLD · SILVER · COPPER · HOLOGRAPHIC · PEARL …</sub></p>
-      <p>Adjustable metal, polish and iridescence, and a polished, matte or brushed leaf. A <strong>second foil</strong> colour lets you stamp any element in another leaf — a silver title inside a gold frame. Foil and blind stamps are <strong>debossed or embossed</strong> to the depth you choose: a height map lights them as real impressions as you orbit the book.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🔶 Twenty-Five Cover Patterns</h3>
-      <p><sub>STRIPES · HARLEQUIN · WAVE SCALES · LINKED CIRCLES · FRET · CLOUDS · MARBLING · PASTE PAPER · CONTOUR MAP …</sub></p>
-      <p>Stamped in foil, printed, or pressed blind, and optionally carried across the spine.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>🔩 Finishing Details</h3>
-      <p><sub>EDGES · CORNERS · STITCHING · RIBBONS · HEADBANDS</sub></p>
-      <p>Gilt, gauffered, stained, sprinkled, ombré, marbled or paste-patterned page edges; metal corner pieces; stab stitching in four or six holes; a pasted spine label; patterned endpapers, among them combed paste paper and a contour map; one or two ribbons; seven paper stocks.</p>
-    </td>
-  </tr>
-</table>
+Choose **Atelier** on the shelf. Drag to turn the volume, or use **1–4** for the front, spine, back and edge. The controls on the right move below the book on small screens. Drag the handle to change the space available to each.
+
+| Studio tab | Things to try |
+| --- | --- |
+| **Design** | Compare 18 materials and 19 foil presets. Set a second foil, change the depth of an impression or gently wear down the corners. Try *Soundings* for a tidal engraving across both boards and the spine. |
+| **Cover** | Choose a layout, stamp a drawing or upload a picture. Turn the picture into a line cut or silhouette, then print, foil or press it blind. Adjust the crop and density without losing the source picture. |
+| **Spine** | Set the direction of the lettering, style the bands and add a contrasting label. |
+| **Back** | Write a blurb, add an ex libris or number a limited edition. |
+| **Details** | Set the paper edges, ribbons, headbands, endpapers and corner pieces. Hide a miniature in the fore-edge. |
+| **Structure** | Choose one of five trims and set the thickness independently. Try rounded corners, a clasp, a pen loop, an elastic band or a slipcase. Turn on **Inside pocket** and **Insert card** to add a dedication. |
+| **Pages** | Choose the type, ink, paper and page labels. Add a chapter, a plate or a sheet of verse. |
 
 <a id="the-cover"></a>
-## 🏷️ The Cover, Spine and Back
+### Arrange on the book
 
-In **Soundings**, a single engraving runs from the back board across the spine to the front. Under **Design → Pattern**, adjust **Swell** and **Tidal drift** to position the ridges beneath the copper sun. Choose **Tidal engraving** for the endpapers under **Details** to carry the waves inside. The waves and **Afterglow** ornament are original drawings generated in code.
+On the cover or back, select **Arrange on the book**. Drag a mark to align lettering, art, a seal or an onlay. Hold **Alt** to ignore the guides. Arrow keys nudge the selected item, **Shift** makes the step larger, and **Esc** during a drag cancels that move. Use **Ctrl/⌘ Z** to undo and **Ctrl/⌘ Shift Z** to redo.
 
-In **Ginkgo**, the branch runs off the lower board and the title reads down the open space. Under **Cover → Ornament**, rotate the branch and change **Engraved highlights** to print the fruit in the same finish or stamp it in either foil. Try **Falling leaves** on the endpapers and **Pair long columns** on a vertical title. Long inscriptions can split into two columns, read from right to left.
+A line can follow the shared book title or use **Custom text**. Added lines look for open space when you change the layout. Moving one by hand fixes its position. If a new ornament lands underneath it, choose **Find space for this line**. Check the proof for long text and unusual arrangements. Rebinding keeps the manuscript, personal lettering, pictures and inscribed card. The new binding supplies its own styling and can hide individual lines.
 
-**Herbarium** pairs a dark printed moth with bronze wing markings. **Oxblood** sets a gold stag under a copper star. All three [original two-block drawings](src/textures/engravings.js) work on either board. The earlier moth and archway remain available.
+### A painting under the gilt
 
-Twelve cover layouts, seventeen border styles — among them hand-tooled fillets, a leaf roll and corner fleurons — and forty-four ornaments. Lay a contrasting piece of leather on the board (an **onlay**, standing proud) or set it flush (an **inlay**). Bring your own artwork as a full cover or an inset plate, zoomed and framed as you like, printed as a photograph, a **duotone**, a **halftone** dot screen or an **engraving**, and press a **wax seal** with a letter on the board. Add lettering lines with typeface, size, weight, tracking, position, direction and finish. Twenty-one typefaces are included, five of them Chinese. The spine and back are composed with the same tools, including tooled compartments between raised bands.
+![Autumn river visible across the fanned fore-edge, with the crane and gold corners above it](docs/fore-edge.png)
 
-## 📐 The Structure
-
-Four trim sizes — pocket, crown octavo, standard and large — and a thickness control for the text block; the boards keep their thickness whatever the size. Square or **rounded corners**. Add an **elastic closure band** or a **metal clasp** (brass, silver or blackened iron), which are undone as the book opens, a **pen loop** stitched to the back board, a paper **pocket** inside the front board, and a **slipcase** with a printed label that the book slides out of on its way to the studio.
+In *Moonrise*, choose **Edge art** and close the fan. Slowly drag up and down to reveal the river between the leaves. Magnify the image to explore it, or save the view as a PNG. **Details → Fore-edge painting** lets you crop a picture of your own. Fanning the pages leaves your place in the text untouched.
 
 <a id="the-inside"></a>
-## 📄 The Inside
+## Writing and typesetting
 
-<table>
-  <tr>
-    <td width="58%" valign="top">
-      <img src="docs/reading.png" alt="An open book showing a chapter opening with a drop cap" />
-    </td>
-    <td width="42%" valign="top">
-      <h3>Write it, and it is typeset</h3>
-      <p>Fourteen page templates: half-title, title page, dedication, epigraph, contents, part title, chapter opener, body text, verse, pull quote, plate, colophon, blank, and notebook pages — lined, dot grid or squared, as many as you like.</p>
-      <p>Long text flows onto as many pages as it needs. The contents page builds itself, and <code>***</code> on its own line sets a section break.</p>
-      <p><strong>Import a manuscript</strong> from a <code>.txt</code> or <code>.md</code> file: headings become parts and chapters (<code>#</code> / <code>##</code>, or lines such as “Chapter 3” or “第三章”), and the rest flows in as text.</p>
-      <p>Choose leading, chapter-opening style, page-number position and ink colour. Latin and CJK text are both set properly.</p>
-    </td>
-  </tr>
-</table>
+Import `.txt`, `.md` or `.markdown` up to 4,000,000 bytes. Check the section breaks and text in **Manuscript preview** before accepting. Use UTF-8 where possible. The importer also recognises UTF-16 byte-order marks and offers alternate decodings for older files. Markdown headings, chapter numbers, Chinese chapter headings and standalone `***` breaks help shape the book. The importer reads manuscript structure and plain text.
 
-## 🤲 Handle the Book
+For an existing volume, import from **Pages**. Written pages stay in place and unchanged starter examples can give way to the manuscript. For longer edits, open **Writing desk** on a chapter, body text, poem, part or letter. As you work, the physical spread follows the insertion point. **Ctrl/⌘ Enter** returns to the studio.
 
-| Action | How |
+There are 16 page types, including bookplates, correspondence, plates, notebooks and an automatic table of contents. Long paragraphs flow across pages. Verse keeps its line breaks. The language of printed labels is independent of the language of the controls.
+
+## The reading desk
+
+![The opening of The twenty-seventh step facing a crane illustration, on a green writing pad](docs/reading.png)
+
+Choose **Read** or **Resume** from the shelf. Drag a page corner, pause halfway, reverse the turn or flick through a spread. Use **Text view** for selectable words, adjustable type and night reading. Select a sentence and choose the pen to save an excerpt or add a note.
+
+| While reading a spread | Action |
 | --- | --- |
-| **Browse the shelf** | Scroll, or drag the shelf (swipe on a phone): it carries on with your hand and settles on a book |
-| **Find a book** | **Find**, or press `/` or Ctrl/⌘ K: title, author or words inside; the shelf glides to each result |
-| **Orbit and zoom** | Drag and scroll (or touch gestures) |
-| **Open or close the cover** | Click the book, or **Open book** / **Close book** |
-| **Turn pages** | Drag a page (its corner lifts as you near the edge), or use the arrows |
-| **Read** | **Read** under the book: the panel steps aside and the spread fills the screen; tap either side, swipe or use the arrow keys; Esc to leave |
-| **Jump the camera** | Front, spine, back, or the edges |
-| **Undo / redo** | The arrows at the top of the studio panel |
-| **Switch language** | **EN / 中** at the top of the page |
+| **← / →**, **Home / End** | Turn a spread or go to the beginning or end |
+| **T** | Open text view on the current page |
+| **I** or **M** | Open the contents or the collection of bookmarks and notes |
+| **B** or the desk stamp | Toggle a bookmark |
+| **N** or the pen | Add a note |
+| **P** | Lift the bookplate when the volume has one |
 
-Each book also chooses the language of its own printed labels, so a book can say “Chapter I” or “第一章” whatever the interface language is.
+The catalogue searches titles, authors, manuscript text and notes. Open it with **/** or **Ctrl/⌘ K**. Use **Recent**, **Favorites** and **Annotated** to narrow the shelf. Choose a passage to read it in context. Bookmarks use the original section and an offset within the text. When a passage moves, an exact, unique excerpt in that section can lead you back to it.
 
 <table>
-  <tr>
-    <td width="68%" valign="top">
-      <img src="docs/studio-zh.png" alt="The studio with the full Simplified Chinese interface" />
-    </td>
-    <td width="32%" valign="top">
-      <img src="docs/mobile.png" alt="The shelf on a phone-sized screen" />
-    </td>
-  </tr>
-  <tr>
-    <td valign="top"><sub>Complete Simplified Chinese interface.</sub></td>
-    <td valign="top"><sub>Phone layout.</sub></td>
-  </tr>
+<tr>
+<td width="71%"><img src="docs/studio-zh.png" alt="The Simplified Chinese workbench showing 星海航记 with a silver sailing ship"></td>
+<td width="29%"><img src="docs/mobile.png" alt="A phone-sized view of 山茶花信 between two other volumes"></td>
+</tr>
 </table>
 
-## 📚 Keep a Library
+Switch between **Covers** and **Spines** to browse. Drag a volume along the shelf to reorder it, holding first on a touch screen. Pause at an edge to reach books farther away. **Alt ←/→** moves the selected book by one place. Change the shelf, light and bookends in **Room**.
 
-Books save automatically in your browser (IndexedDB). Duplicate or delete a volume, **export** it — or **export all** the books, their pictures and the room in one `.folio` file — and **import** it on another device or browser. Nothing is uploaded anywhere. The shelf reminds you, quietly, when a week of work has gone by without a backup; if the browser refuses to keep anything (some private modes), it says so plainly. One tab edits the library at a time, so two tabs never save over each other.
+## Backups and sharing
 
-The **Room** panel on the shelf sets the scene for the whole library: a walnut, oak, painted, black-steel or floating-ledge shelf, in studio, morning, golden-hour or night light (with a desk lamp, and a darker interface). The room keeps its colours whichever book you look at, unless you ask it to **follow the book**. **Drag a book** along the shelf (on a touch screen, hold it first), or press Alt and an arrow key, to put your library in order; the order is kept.
+| What you want | What to use |
+| --- | --- |
+| A book to give away | **Book options → Export** saves one editable `.folio`. Its artwork, dedication and card travel with the book. Reading records stay behind. |
+| A personal backup | **Export all** includes the room and books. Opt into reading records to keep the selection, favorites, reading positions, bookmarks, excerpts and notes. This file can contain private writing. |
+| A picture, animation or printed pages | Use **Share & export** in the atelier for Photo Studio, a turntable GIF or a PDF of the pages. These are presentation copies. Keep the `.folio` for future edits. |
+| A return to an earlier copy | **Import** adds copies with fresh IDs alongside existing books. When importing a library into a populated shelf, choose whether to apply its room. Check any warning about missing pictures or unreadable records. |
 
-## 📤 Share a Book
+Books and images live in IndexedDB. Reading records, shelf order and preferences use browser storage on the same origin. There is no account or cloud sync. A different browser profile, domain or local port has a separate library. If saving is unavailable, keep the tab open and export before leaving. A file marked **partial** holds the recoverable content. Keep your last complete backup too.
 
-From the Design tab: save a **picture** of the view (PNG), a **turntable** of the book turning once round (an animated GIF), or **every printed page as a PDF** ready to print. All three are made in the browser.
-
-> [!NOTE]
-> **Books live only in the browser that made them.** Clearing site data removes them. Export a `.folio` file to keep a copy.
+On browsers with Web Locks, one tab edits at a time. A second tab can request the shelf once pending work is safe. Where Web Locks are unavailable, use one editing tab. If WebGL is unavailable or the graphics context fails, the text reader keeps the catalogue, notes, import and backup tools available.
 
 <a id="how-it-is-made"></a>
-## 🛠️ How It Is Made
+## Run locally
 
-No framework, bundler or backend: native ES modules, [Three.js](https://threejs.org/) 0.165 from a CDN, and IndexedDB for storage.
+Serve the repository over HTTP with Python 3, then open [127.0.0.1:4173](http://127.0.0.1:4173/).
 
-Each book is one serialisable `BookSpec`. The rig paints every surface from that spec onto canvases — a base layer for dyed material and print, a mask that the metallic foil material uses (white for the main foil, magenta for the second), and a height map for stamping depth — so any edit repaints only the surfaces it touches while the model stays on screen. Edits are merged and painted once per frame (at draft size while dragging), and the render loop sleeps when nothing moves: an idle studio draws no frames. A worker paints a material's grain ahead of need (the book being opened, the binding under the pointer), and a board repainted with something new cross-fades from its previous picture on the GPU instead of popping. The controls are the atelier's own — colour picker, sliders with fine adjustment, switches, lists — moving on sampled springs. Add `?perf` to see frame times and what each repaint costs. Only four leaves carry printed pages; as you read through a longer book, the leaf at the bottom of one pile is moved under the other and printed with the pages about to come into view.
-
-<details>
-<summary><strong>⚙️ Expand run-locally, module map &amp; rendering tiers</strong></summary>
-
-### Run locally
-
-The page uses JavaScript modules, so serve it over HTTP. There is nothing to install or build:
-
-```bash
-python -m http.server 4173
+```sh
+python -m http.server 4173 --bind 127.0.0.1
 ```
 
-Then open <http://localhost:4173>. An internet connection is needed for the pinned Three.js modules and the web fonts. Force the language with `?lang=en` or `?lang=zh`.
+The app uses native ES modules. No package installation or bundling is required. [Three.js r165](assets/vendor/three-0.165.0/LICENSE), the used add-ons, illustrations and audio are served with the site. Web fonts are requested from Google Fonts. System fonts take over when those requests fail, so line breaks and pagination can vary. Use `?lang=en` or `?lang=zh` to open a language directly.
 
-For a browser check with Python Playwright and Chrome installed, run `python tools/binding-proof.py http://localhost:4173/ --out ../folio-proofs`. It writes English and Chinese contact sheets, compares partial and full repaints, and checks editing, open-book framing and idle rendering after a quick return to the shelf.
+### Checks and deployment
 
-For repeatable library measurements, run `python tools/shelf-stress.py trial1 http://localhost:4173/ --out ../folio-proofs --fixture ../folio-proofs/shelf.json --verify`. Reuse the fixture with a new tag to test the same 96 bindings and manuscript. The first run creates the fixture.
+Run `node --test tests/presets.test.mjs` with Node 22 or later. For browser checks, start the local server first and use Python Playwright with Chrome. These commands write evidence outside the repository and use disposable browser profiles.
 
-### Module map
+```sh
+python tools/binding-proof.py http://127.0.0.1:4173/ --out ../folio-proofs/bindings
+python tools/atelier-proof.py http://127.0.0.1:4173/ --out ../folio-proofs/atelier --video
+python tools/shelf-stress.py trial1 http://127.0.0.1:4173/ --out ../folio-proofs --fixture ../folio-proofs/shelf.json --verify
+```
+
+Reuse the shelf fixture with a different tag for comparable measurements. The studio proof covers desktop and touch emulation, rendering, reading, saving, export, interrupted imports, two-tab handoff and graphics recovery. The [Pages workflow](.github/workflows/pages.yml) checks syntax and the Node tests, then publishes `index.html`, `src/`, `styles/` and `assets/` from `main`. Screenshots and development tools stay outside the site.
+
+<details>
+<summary><strong>Rendering and source map</strong></summary>
+
+The renderer chooses a tier from device capabilities and adjusts resolution while moving. Use `?quality=high`, `?quality=balanced` or `?quality=lite` to inspect a tier. `?perf` displays frame work, uploads and repaint counts. `?bench&lang=en&quality=high` exercises the controls on a temporary shelf. Use a clean profile and foreground the tab for repeatable measurements.
 
 | Path | Responsibility |
 | --- | --- |
-| [`index.html`](index.html) | Page shell and the Three.js import map |
-| [`styles/app.css`](styles/app.css) | Interface styling |
-| [`src/main.js`](src/main.js) | Start-up; connects store, engine and interface |
-| [`src/engine.js`](src/engine.js) | Room, shelf, cameras, shelf ⇄ studio state machine, page interaction |
-| [`src/book/rig.js`](src/book/rig.js) | The hardcover: boards, rounded spine, hinges, leaves, edges, foil layers |
-| [`src/scene/quality.js`](src/scene/quality.js) | Rendering tiers |
-| [`src/textures/`](src/textures/) | Procedural painters: materials, covers, patterns, ornaments, typesetting, pages; `grain-worker.js` paints material grain off the main thread |
-| [`src/state/`](src/state/) | `BookSpec` schema, store with undo, IndexedDB, images, manuscript import |
-| [`src/data/`](src/data/) | Starting bindings and typefaces |
-| [`src/ui/`](src/ui/) | Shelf interface, studio workbench, controls |
-| [`src/i18n.js`](src/i18n.js) | English / Simplified Chinese interface strings |
-| [`src/motion.js`](src/motion.js) | Shared easing curves, springs and idle scheduling |
-| [`src/share.js`](src/share.js) | GIF encoder and PDF writer for sharing (no dependencies) |
-| [`src/perf.js`](src/perf.js), [`src/dev/bench.js`](src/dev/bench.js) | `?perf` overlay and the `?bench` benchmark |
-| [`src/audio.js`](src/audio.js) | Music and interaction sounds |
-
-### Rendering quality
-
-Three tiers, chosen from the device and stepped down automatically if the first seconds run below about 30 fps. Force one with `?quality=high`, `?quality=balanced` or `?quality=lite`.
-
-| Tier | Textures | Shadows | Extras |
-| --- | --- | --- | --- |
-| `high` | 2× covers and pages | 4096 | Ambient occlusion, 4× MSAA, page-turn shadows |
-| `balanced` | 1.5× | 2048 | Page-turn shadows |
-| `lite` | 1× | 1024 | — |
-
-Bloom and depth of field were tried and removed: both softened printed text.
-
-### Deployment
-
-The [Pages workflow](.github/workflows/pages.yml) syntax-checks every module, assembles `index.html`, `src/`, `styles/` and `assets/` into a static site, and deploys it from `main`.
+| [main.js](src/main.js), [engine.js](src/engine.js) | Startup, transitions, camera, input and on-demand rendering |
+| [book](src/book/) | Boards, hinges, paper mesh, turning, edge paintings and the section block |
+| [scene](src/scene/) | Study, shelving, stationery, framing, light and quality tiers |
+| [textures](src/textures/) | Grain, pigment, a two-colour foil mask, relief, stamps, typography and print |
+| [state](src/state/) | Book schema, history, persistence, archive import and reading anchors |
+| [data](src/data/), [i18n.js](src/i18n.js) | Bindings, typefaces, sample stories and bilingual copy |
+| [ui](src/ui/), [styles](styles/) | Shelf, catalogue, workbench, reader and recovery interface |
+| [photo.js](src/photo.js), [share.js](src/share.js), [audio.js](src/audio.js) | Photography, GIF, PDF, music and interaction sounds |
 
 </details>
 
-## 📜 Origin & Credits
+## Origin and credits
 
-Folio Atelier is a remix of **[The Complete Shelf](https://github.com/mengto/complete-shelf) by Meng To**. The hardcover construction, page-turn physics, shelf-to-detail transitions, room and lighting, walnut texture, soundtrack and Foley come from that project. Its seven bindings live on here as de-branded colour, foil and ornament presets; the original cover artwork and product names are not included.
+Folio Atelier is a remix of **[The Complete Shelf](https://github.com/mengto/complete-shelf) by Meng To**. The original hardcover construction, page turns, transitions between the shelf and the book, room lighting, walnut texture, soundtrack and Foley provided the foundation. Seven original colour schemes live on as unbranded bindings. Their brand illustrations and product names are excluded.
 
-New in this remix: the bookmaking studio and `BookSpec` model, materials, foils, stamping relief, onlays, patterns, ornaments and tooling, trim sizes and closures, typesetting for Latin and CJK text, the page-template system, the `.folio` library, the room panel, PNG / GIF / PDF sharing, undo/redo, the Simplified Chinese interface, on-demand rendering and rendering tiers.
+The atelier adds the editable book model, studio, materials and stamps, Latin and CJK typesetting, reading desk, library, bilingual interface and export tools. The [three stories](src/data/editions.js) were written for this edition. The crane, camellia and ship illustrations, the three fore-edge pictures, the wall, the light pattern and the writing pad were created with OpenAI image generation. The [two-block ornaments](src/textures/engravings.js) and much of the tooling are drawn in code.
+
+The 3D runtime and add-ons are unchanged files from the published [Three.js 0.165.0 package](https://www.npmjs.com/package/three/v/0.165.0), distributed with the [MIT licence](assets/vendor/three-0.165.0/LICENSE). The [file integrity test](tests/presets.test.mjs) covers the runtime, add-ons and licence together.
 
 > [!NOTE]
-> The original repository carries no licence file, but its README openly invites readers to **build or remix it** with a coding agent, and this project follows that invitation. Folio Atelier keeps full credit to the original, leaves out its brand-themed cover artwork and product names, and does not claim the original's work as its own. If the original author ever asks for a change, it will be made.
+> The original repository has no separate licence file. Its [README invites readers to build or remix the work](https://github.com/MengTo/complete-shelf#build-or-remix-it-with-an-agent) with a coding agent. Folio Atelier keeps full credit to the original, leaves out its brand-themed cover artwork and product names, and does not claim the original's work as its own. If the original author ever asks for a change, it will be made.
 
 ---
 

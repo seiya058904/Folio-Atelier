@@ -133,7 +133,7 @@ export function createSlider({ id, labelledBy, label = "", value, min, max, step
     bubble.textContent = format(current);
   }
 
-  function set(next, { magnetic = false } = {}) {
+  function set(next, { magnetic = false, silent = false } = {}) {
     let target = next;
     if (magnetic && hasDetent && Math.abs(next - detentValue) <= detentBand) {
       target = detentValue;
@@ -143,6 +143,7 @@ export function createSlider({ id, labelledBy, label = "", value, min, max, step
     const hitDetent = magnetic && hasDetent && snapped === detentValue && current !== detentValue;
     current = snapped;
     show();
+    if (silent) return;
     if (hitDetent) controlAudio?.playCue("detent");
     onInput(current);
   }
@@ -202,7 +203,7 @@ export function createSlider({ id, labelledBy, label = "", value, min, max, step
     set(next);
   });
 
-  root.setValue = (next) => set(Number(next));
+  root.setValue = (next, options) => set(Number(next), options);
   root.min = min;
   root.max = max;
   return root;
@@ -317,7 +318,10 @@ export function select({ label, value, options, onChange, preview = null, face =
     button.setAttribute("aria-expanded", "false");
     button.removeAttribute("aria-activedescendant");
     button.classList.remove("is-open");
+    closing.inert = true;
     closing.classList.remove("is-open");
+    if (activeSelectPress?.owner === button) activeSelectPress = null;
+    delete button.dataset.pressOpened;
     if (reducedMotion.matches) closing.remove();
     else setTimeout(() => closing.remove(), 180);
   }
@@ -430,8 +434,8 @@ window.addEventListener("resize", () => openSelect?.close());
 function radioGroup(container, buttons, value, onChange) {
   const mark = (current) => buttons.forEach((button) => {
     const checked = button.dataset.value === String(current);
-    button.setAttribute("aria-checked", String(checked));
-    button.tabIndex = checked ? 0 : -1;
+    if (button.getAttribute("aria-checked") !== String(checked)) button.setAttribute("aria-checked", String(checked));
+    if (button.tabIndex !== (checked ? 0 : -1)) button.tabIndex = checked ? 0 : -1;
   });
   mark(value);
   if (!buttons.some((button) => button.tabIndex === 0) && buttons[0]) buttons[0].tabIndex = 0;
@@ -585,7 +589,6 @@ export function colorField({ label, value, swatches = [], metal = false, custom 
     dataset: { value: item.value },
     style: { "--swatch": item.color }
   }));
-  buttons.forEach((button, index) => button.style.setProperty("--swatch", items[index].color));
   // Sync initial custom colour with either the matched preset's hex or the raw hex value.
   const matched = items.find((item) => String(item.value) === String(value));
   let customColour = matched?.color || (/^#[0-9a-f]{6}$/i.test(value) ? value : "#888888");
@@ -602,21 +605,13 @@ export function colorField({ label, value, swatches = [], metal = false, custom 
     if (isCustomInitial) picker.style.setProperty("--custom-color", customColour);
     picker.setColour = (next) => {
       customColour = next;
-      picker.classList.add("is-custom-active");
+      if (!picker.classList.contains("is-custom-active")) picker.classList.add("is-custom-active");
       picker.style.setProperty("--custom-color", next);
       mark("");
       onInput(next, true);
     };
   }
-  picker?.addEventListener("click", () => {
-    openColourPicker(picker, customColour, (next) => {
-      customColour = next;
-      picker.classList.add("is-custom-active");
-      picker.style.setProperty("--custom-color", next);
-      mark("");
-      onInput(next, true);
-    });
-  });
+  picker?.addEventListener("click", () => openColourPicker(picker, customColour, picker.setColour));
   const container = h("div", { class: "swatches", role: "radiogroup", "aria-label": t(label) }, buttons, picker);
   const mark = radioGroup(container, buttons, value, (next) => {
     const picked = items.find((item) => String(item.value) === String(next));

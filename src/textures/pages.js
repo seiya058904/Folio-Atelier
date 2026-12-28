@@ -2,7 +2,7 @@
 // and the painters for each page template.
 // Pages are authored on a logical 512 × 768 sheet.
 
-import { fontString, getFont } from "../data/fonts.js";
+import { fontString, getFont, getFontEpoch } from "../data/fonts.js";
 import { t } from "../i18n.js";
 import { getImage } from "../state/images.js";
 import { FOILS, MATERIALS } from "../data/presets.js";
@@ -24,7 +24,7 @@ import { hashSeed, mixHex, pad, rgba, seededRandom } from "../util.js";
 import { drawMotif, hasMotif } from "./motifs.js";
 import { paintContext } from "./gl.js";
 import { PAPER_STOCKS, drawPaperSurface } from "./surface.js";
-import { breakText, drawLine, fitDisplayText, setTracking, tokenize } from "./text.js";
+import { drawLine, fitDisplayText, pageChunks, setTracking, tokenize } from "./text.js";
 
 export const PAGE_SIZE = { width: 512, height: 768 };
 
@@ -61,7 +61,7 @@ export function chineseNumber(number) {
 }
 
 /** Words the book itself prints, in the language chosen for this book. */
-function printed(book) {
+export function printed(book) {
   const zh = book.interior.labels === "zh";
   return zh
     ? {
@@ -86,6 +86,22 @@ function printed(book) {
     };
 }
 
+/** Share the book's own imprint between print, search and selectable text. */
+export function colophonText(book, entry) {
+  const words = printed(book);
+  const custom = (entry.page.text || "").trim();
+  const face = (id, part) => {
+    const names = getFont(id).label.split(" · ");
+    return names[part] || names[0];
+  };
+  const binding = MATERIALS.find((candidate) => candidate.id === book.material.kind) || MATERIALS[0];
+  const foil = FOILS.find((candidate) => candidate.id === book.foil.preset);
+  const automatic = words.zh
+    ? `\u300a${book.title}\u300b${book.author ? `\uff0c${book.author} \u8457` : ""}\u3002\u6b63\u6587\u4f7f\u7528 ${face(book.interior.bodyFont, 1)}\uff0c\u6807\u9898\u4f7f\u7528 ${face(book.interior.headingFont, 1)}\uff1b${ZH_MATERIAL[binding.id] || "\u5e03\u9762"}\u88c5\u5e27\uff0c${foil && ZH_FOIL[foil.id] ? ZH_FOIL[foil.id] : "\u5b9a\u5236\u7b94"}\u70eb\u5370\u3002\n\n\u4e8e Folio Atelier \u624b\u5de5\u8bbe\u8ba1\u5236\u4f5c\u3002`
+    : `${book.title}${book.author ? ` by ${book.author}` : ""} was set in ${face(book.interior.bodyFont, 0)} with headings in ${face(book.interior.headingFont, 0)}, and bound in ${binding.label.toLowerCase()} with ${foil && foil.id !== "custom" ? foil.label.toLowerCase() : "custom foil"}.\n\nDesigned and made by hand in Folio Atelier.`;
+  return custom || automatic;
+}
+
 function bodyMetrics(book) {
   const scale = book.interior.scale || 1;
   const size = 15.2 * scale;
@@ -103,6 +119,7 @@ const SMALL = (size, weight = 500) => `${weight} ${size}px "Inter", "Noto Sans S
 // Measuring text is the slow part of pagination, and while someone types
 // almost every word is one that was measured a moment ago.
 const widthTables = new Map(); // font shorthand -> Map(text -> width)
+let measuredEpoch = 0;
 const flowCache = new Map(); // flow key -> page-sized chunks of lines
 const longFlows = new Map(); // source -> latest layout, for edits within a manuscript
 const FLOW_CACHE_LIMIT = 240;
@@ -132,6 +149,7 @@ function measured(ctx, table, text) {
 
 /** Call when new fonts have loaded: every cached width may be wrong. */
 export function forgetMeasurements() {
+  measuredEpoch = getFontEpoch();
   widthTables.clear();
   flowCache.clear();
   longFlows.clear();
@@ -139,6 +157,13 @@ export function forgetMeasurements() {
 }
 
 /* ---------- flowing text ---------- */
+
+let graphemes;
+function* clusters(text) {
+  if (!Intl.Segmenter) { yield* text; return; }
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  for (const { segment } of graphemes.segment(text)) yield segment;
+}
 
 /**
  * Break running text into lines. Paragraphs after the first are indented and
@@ -168,7 +193,10 @@ function flowText(ctx, text, options, previous = null, paragraphsOut = null) {
     const flush = afterBreak;
     afterBreak = false;
     const cached = previous?.[paragraphIndex];
-    if (cached?.text === paragraph && cached.flush === flush) {
+    // A short opening paragraph may leave two more lines alongside the
+    // initial. An edit further up can move this paragraph into that space.
+    const inset = Math.max(0, dropLines - lines.length);
+    if (cached?.text === paragraph && cached.flush === flush && cached.inset === inset) {
       paragraphsOut[paragraphIndex] = cached;
       for (const line of cached.lines) lines.push(line);
       return;
@@ -179,7 +207,7 @@ function flowText(ctx, text, options, previous = null, paragraphsOut = null) {
     let lineWidth = 0;
     let lineInParagraph = 0;
     const available = () => {
-      const dropped = paragraphIndex === 0 && lineInParagraph < dropLines ? dropWidth : 0;
+      const dropped = lineInParagraph < inset ? dropWidth : 0;
       let indented = 0;
       if (verse) indented = lineInParagraph > 0 ? indent : 0;
       else if (lineInParagraph === 0 && !flush && !dropped && (paragraphIndex > 0 || indentFirst)) indented = indent;
@@ -196,21 +224,75 @@ function flowText(ctx, text, options, previous = null, paragraphsOut = null) {
       const tokenWidth = measured(ctx, table, token.text);
       const gap = current.length && token.space ? spaceWidth : 0;
       if (current.length && lineWidth + gap + tokenWidth > available().max) push(false);
+      if (tokenWidth > available().max) {
+        // A URL or a long run without spaces still has to fit the fore-edge.
+        // Use cached advances to propose breaks and measure the shaped run
+        // before committing it. Keep both graphemes and copyable text intact.
+        let run = [], advance = 0, space = token.space;
+        const emit = (more) => {
+          do {
+            let n = run.length;
+            let text = run.join("");
+            let span = ctx.measureText(text).width;
+            while (n > 1 && span > available().max) {
+              text = run.slice(0, --n).join("");
+              span = ctx.measureText(text).width;
+            }
+            current.push({ text, width: span, lead: 0, space });
+            lineWidth = span;
+            space = false;
+            run = run.slice(n);
+            if (more || run.length) push(false);
+          } while (run.length);
+          advance = 0;
+        };
+        for (const char of clusters(token.text)) {
+          const w = measured(ctx, table, char);
+          if (run.length && advance + w > available().max) emit(true);
+          run.push(char);
+          advance += w;
+        }
+        emit(false);
+        return;
+      }
       const lead = current.length && token.space ? spaceWidth : 0;
       current.push({ ...token, width: tokenWidth, lead });
       lineWidth += lead + tokenWidth;
     });
     push(true);
-    if (paragraphsOut) paragraphsOut[paragraphIndex] = { text: paragraph, flush, lines: lines.slice(start) };
+    if (paragraphsOut) paragraphsOut[paragraphIndex] = { text: paragraph, flush, inset, lines: lines.slice(start) };
   });
   return lines;
 }
 
 function splitDropCap(text) {
   const trimmed = String(text || "").trimStart();
-  const match = trimmed.match(/^(["“‘'«(]?)(\p{L}|\p{N})/u);
+  const match = trimmed.match(/^(["“‘'«(]?)[\p{L}\p{N}]/u);
   if (!match) return { cap: "", rest: trimmed };
-  return { cap: match[0], rest: trimmed.slice(match[0].length) };
+  const cap = match[1] + clusters(trimmed.slice(match[1].length)).next().value;
+  const rest = trimmed.slice(cap.length);
+  // An isolated initial on its own line must not absorb the next paragraph.
+  if (!/^[ \t]*\S/.test(rest)) return { cap: "", rest: trimmed };
+  return { cap, rest };
+}
+
+function fitInitial(ctx, book, metrics, cap) {
+  // Fit the ink, not the em box. CJK, italic and small-cap faces have very
+  // different ascenders and bearings. Clear three baselines in every font.
+  const bottom = metrics.lineHeight * 2;
+  const height = bottom + metrics.size * .77;
+  const bounds = (size) => {
+    ctx.font = headFont(book, size);
+    const m = ctx.measureText(cap);
+    const x = m.actualBoundingBoxLeft || 0;
+    const depth = m.actualBoundingBoxDescent || 0;
+    return { x, y: bottom - depth, width: x + (m.actualBoundingBoxRight || m.width),
+      height: (m.actualBoundingBoxAscent || size * .75) + depth };
+  };
+  const probe = bounds(100);
+  const size = 100 * Math.min(height / probe.height, TEXT_WIDTH * .32 / probe.width);
+  const { x, y, width } = bounds(size);
+  return { size, x, y, width: width + metrics.size * .52 };
 }
 
 /* ---------- pagination ---------- */
@@ -221,6 +303,9 @@ function splitDropCap(text) {
  * Call after the interior fonts are loaded so measurements are true.
  */
 export function paginate(book) {
+  // A user can type or export between a font arriving and the coalesced
+  // screen repaint. In that interval old advances no longer fit the type.
+  if (measuredEpoch !== getFontEpoch()) forgetMeasurements();
   const ctx = measure();
   const metrics = bodyMetrics(book);
   let flat = [];
@@ -231,7 +316,7 @@ export function paginate(book) {
   let hasContents = false;
 
   const flow = (source, text, firstTop, options) => {
-    const font = bodyFont(book, metrics.size);
+    const font = options.font || bodyFont(book, metrics.size);
     const style = [font, metrics.lineHeight, metrics.indent, metrics.indentFirst, firstTop, JSON.stringify(options)].join("|");
     const long = text.length >= LONG_FLOW_THRESHOLD;
     const key = long ? JSON.stringify([book.id, source]) : `${style}|${text}`;
@@ -251,15 +336,10 @@ export function paginate(book) {
     const lines = flowText(ctx, text, {
       width: TEXT_WIDTH, indent: metrics.indent, indentFirst: metrics.indentFirst, ...options
     }, previous?.style === style ? previous.paragraphs : null, paragraphs);
-    const chunks = [];
-    let top = firstTop;
-    let index = 0;
-    while (index < lines.length) {
-      const capacity = Math.max(1, Math.floor((TEXT_BOTTOM - top) / metrics.lineHeight) + 1);
-      chunks.push(lines.slice(index, index + capacity));
-      index += capacity;
-      top = MARGIN.top + 22;
-    }
+    const leading = options.leading || metrics.lineHeight;
+    const capacity = (top) => Math.floor((TEXT_BOTTOM - top) / leading) + 1;
+    const chunks = pageChunks(lines, capacity(firstTop), capacity(options.nextTop || MARGIN.top + 22),
+      Math.ceil((options.reserve || 0) / leading));
     if (long) {
       if (previous) longFlowLength -= previous.text.length;
       longFlows.delete(key);
@@ -282,11 +362,8 @@ export function paginate(book) {
       chapterNumber += 1;
       const useCap = book.interior.dropCap && page.text?.trim();
       const { cap, rest } = useCap ? splitDropCap(page.text) : { cap: "", rest: page.text || "" };
-      let dropWidth = 0;
-      if (cap) {
-        ctx.font = headFont(book, metrics.lineHeight * 2.86);
-        dropWidth = ctx.measureText(cap).width + 7;
-      }
+      const initial = cap ? fitInitial(ctx, book, metrics, cap) : null;
+      const dropWidth = initial?.width || 0;
       // Height of the chapter heading decides where the text can start.
       ctx.font = headFont(book, 38);
       const titleLines = fitDisplayText(ctx, page.title || words.untitled, {
@@ -298,7 +375,7 @@ export function paginate(book) {
       chapters.push({ number: chapterNumber, title: page.title || words.untitled, page: flat.length + 1 });
       flat.push({
         type: "chapter", source: page.id, number: chapterNumber, title: page.title || words.untitled,
-        cap, dropWidth, textTop, lines: chunks[0] || []
+        cap, initial, capSpace: Boolean(cap && /^\s/.test(rest)), dropWidth, textTop, lines: chunks[0] || []
       });
       chunks.slice(1).forEach((lines) => {
         flat.push({ type: "text", source: page.id, running: page.title || "", lines });
@@ -310,7 +387,9 @@ export function paginate(book) {
     } else if (page.type === "poem") {
       const hasTitle = Boolean(page.title?.trim());
       const firstTop = MARGIN.top + 30 + (hasTitle ? 58 : 0);
-      const chunks = flow(page.id, page.text || "", firstTop, { verse: true, width: TEXT_WIDTH - 30, indent: metrics.size * 1.4 });
+      const chunks = flow(page.id, page.text || "", firstTop, {
+        verse: true, nextTop: MARGIN.top + 30, width: TEXT_WIDTH - 30, indent: metrics.size * 1.4
+      });
       (chunks.length ? chunks : [[]]).forEach((lines, index) => {
         flat.push({
           type: "verse", source: page.id, running: page.title || "",
@@ -331,7 +410,9 @@ export function paginate(book) {
     } else if (page.type === "letter") {
       const hasSalutation = Boolean(page.salutation?.trim());
       const firstTop = MARGIN.top + 68 + (hasSalutation ? 38 : 0);
-      const chunks = flow(page.id, page.text || "", firstTop, {});
+      const chunks = flow(page.id, page.text || "", firstTop, {
+        reserve: page.signoff ? Math.max(48, metrics.lineHeight + 20) : 0
+      });
       (chunks.length ? chunks : [[]]).forEach((lines, index, arr) => {
         flat.push({
           type: "letter", source: page.id, running: page.date || "",
@@ -340,6 +421,18 @@ export function paginate(book) {
           page,
           lines
         });
+      });
+    } else if (page.type === "epigraph" || page.type === "colophon") {
+      const quote = page.type === "epigraph";
+      const content = quote ? page.text || "" : colophonText(book, { page });
+      const chunks = flow(page.id, content, quote ? 214 : 240, {
+        verse: true, indent: 0, width: TEXT_WIDTH * (quote ? .68 : .82),
+        font: quote ? bodyFont(book, 15.4, { italic: true }) : bodyFont(book, 13.6),
+        leading: quote ? 24 : 21, nextTop: 150, reserve: quote && page.attribution ? 40 : 0
+      });
+      (chunks.length ? chunks : [[]]).forEach((lines, index, all) => {
+        flat.push({ type: page.type, source: page.id, page, lines,
+          first: index === 0, last: index === all.length - 1 });
       });
     } else if (page.type === "notebook") {
       const count = Math.max(1, Math.min(48, Math.round(page.count || 1)));
@@ -508,7 +601,7 @@ function drawFurniture(ctx, book, entry, recto, ink) {
     ctx.font = SMALL(8.6);
     setTracking(ctx, 0.2, 8.6);
     ctx.textAlign = recto ? "right" : "left";
-    ctx.fillText(label.slice(0, 54), recto ? right - 1.7 : left, 62);
+    ctx.fillText(label.slice(0, 54), recto ? right - 1.7 : left, 62, TEXT_WIDTH - 2);
     ctx.letterSpacing = "0px";
     ctx.fillStyle = ink.rule;
     ctx.fillRect(left, 72, TEXT_WIDTH, 0.7);
@@ -680,7 +773,7 @@ const PAINT = {
     ctx.fillStyle = ink.text;
     ctx.font = headFont(book, 32);
     ctx.textAlign = "left";
-    ctx.fillText(entry.heading, left, 150);
+    ctx.fillText(entry.heading, left, 150, TEXT_WIDTH);
     ctx.fillStyle = ink.rule;
     ctx.fillRect(left, 172, TEXT_WIDTH, 0.8);
     const rows = entry.chapters;
@@ -757,11 +850,11 @@ const PAINT = {
     ctx.fillStyle = ink.rule;
     ctx.fillRect(centre ? anchor - 22 : left, ruleY, 44, 1.2);
     if (entry.cap) {
-      const capSize = metrics.lineHeight * 2.86;
+      const { x, y, size } = entry.initial;
       ctx.fillStyle = ink.accent;
-      ctx.font = headFont(book, capSize);
+      ctx.font = headFont(book, size);
       ctx.textAlign = "left";
-      ctx.fillText(entry.cap, left - 1, entry.textTop + metrics.lineHeight * 2 + 1);
+      ctx.fillText(entry.cap, left + x, entry.textTop + y);
     }
     drawRunningText(ctx, book, entry, entry.textTop, left, metrics, ink);
   },
@@ -795,14 +888,14 @@ const PAINT = {
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = ink.text;
     ctx.font = bodyFont(book, 15.4, { italic: true });
-    const lines = breakText(ctx, entry.page.text || "", width).slice(0, 14);
-    lines.forEach((line, index) => drawLine(ctx, line, x, 214 + index * 24, { align: "left" }));
-    if (entry.page.attribution) {
+    const top = entry.first ? 214 : 150;
+    entry.lines.forEach((line, index) => drawLine(ctx, line, x, top + index * 24));
+    if (entry.last && entry.page.attribution) {
       ctx.fillStyle = ink.soft;
       ctx.font = SMALL(9.2);
       setTracking(ctx, 0.2, 9.2);
       ctx.textAlign = "right";
-      ctx.fillText(`\u2014 ${entry.page.attribution.toUpperCase()}`, left + TEXT_WIDTH, 214 + lines.length * 24 + 16);
+      ctx.fillText(`\u2014 ${entry.page.attribution.toUpperCase()}`, left + TEXT_WIDTH, top + entry.lines.length * 24 + 16, TEXT_WIDTH);
       ctx.letterSpacing = "0px";
     }
   },
@@ -815,7 +908,7 @@ const PAINT = {
       ctx.fillStyle = ink.text;
       ctx.font = headFont(book, 23, { italic: true, weight: 400 });
       ctx.textAlign = "left";
-      ctx.fillText(entry.heading, left, top + 6);
+      ctx.fillText(entry.heading, left, top + 6, TEXT_WIDTH - 30);
       top += 58;
     }
     drawRunningText(ctx, { ...book, interior: { ...book.interior, justify: false } }, entry, top, left, metrics, ink);
@@ -963,7 +1056,7 @@ const PAINT = {
         ctx.fillStyle = ink.soft;
         ctx.font = bodyFont(book, 13.5, { italic: true });
         ctx.textAlign = "right";
-        ctx.fillText(entry.page.date, right, MARGIN.top + 18);
+        ctx.fillText(entry.page.date, right, MARGIN.top + 18, TEXT_WIDTH);
         ctx.fillStyle = ink.rule;
         ctx.fillRect(right - 92, MARGIN.top + 28, 92, 0.7);
       }
@@ -972,7 +1065,7 @@ const PAINT = {
         ctx.fillStyle = ink.text;
         ctx.font = headFont(book, 20, { italic: true, weight: 400 });
         ctx.textAlign = "left";
-        ctx.fillText(entry.page.salutation, left, top);
+        ctx.fillText(entry.page.salutation, left, top, TEXT_WIDTH);
         top += 38;
       }
     }
@@ -982,42 +1075,31 @@ const PAINT = {
       ctx.fillStyle = ink.text;
       ctx.font = headFont(book, 19, { italic: true, weight: 400 });
       ctx.textAlign = "right";
-      ctx.fillText(entry.page.signoff, right, signY);
+      ctx.fillText(entry.page.signoff, right, signY, TEXT_WIDTH);
     }
   },
 
   colophon(ctx, book, entry, recto, ink) {
     const left = recto ? MARGIN.inner : MARGIN.outer;
+    const top = entry.first ? Math.min(440, TEXT_BOTTOM - (entry.lines.length - 1) * 21) : 150;
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = ink.accent;
     ctx.font = SMALL(9.4);
     setTracking(ctx, 0.26, 9.4);
     ctx.textAlign = "left";
     const words = printed(book);
-    ctx.fillText(words.colophon, left, 388);
+    ctx.fillText(words.colophon, left, top - 52);
     ctx.letterSpacing = "0px";
     ctx.fillStyle = ink.rule;
-    ctx.fillRect(left, 402, 44, 1);
-    const custom = (entry.page.text || "").trim();
-    const face = (id, part) => {
-      const names = getFont(id).label.split(" · ");
-      return names[part] || names[0];
-    };
-    const binding = MATERIALS.find((candidate) => candidate.id === book.material.kind) || MATERIALS[0];
-    const foil = FOILS.find((candidate) => candidate.id === book.foil.preset);
-    const automatic = words.zh
-      ? `\u300a${book.title}\u300b${book.author ? `\uff0c${book.author} \u8457` : ""}\u3002\u6b63\u6587\u4f7f\u7528 ${face(book.interior.bodyFont, 1)}\uff0c\u6807\u9898\u4f7f\u7528 ${face(book.interior.headingFont, 1)}\uff1b${ZH_MATERIAL[binding.id] || "\u5e03\u9762"}\u88c5\u5e27\uff0c${foil && ZH_FOIL[foil.id] ? ZH_FOIL[foil.id] : "\u5b9a\u5236\u7b94"}\u70eb\u5370\u3002\n\n\u4e8e Folio Atelier \u624b\u5de5\u8bbe\u8ba1\u5236\u4f5c\u3002`
-      : `${book.title}${book.author ? ` by ${book.author}` : ""} was set in ${face(book.interior.bodyFont, 0)} with headings in ${face(book.interior.headingFont, 0)}, and bound in ${binding.label.toLowerCase()} with ${foil && foil.id !== "custom" ? foil.label.toLowerCase() : "custom foil"}.\n\nDesigned and made by hand in Folio Atelier.`;
-    const text = custom || automatic;
+    ctx.fillRect(left, top - 38, 44, 1);
     ctx.fillStyle = ink.text;
     ctx.font = bodyFont(book, 13.6);
-    const lines = breakText(ctx, text, TEXT_WIDTH * 0.82);
-    lines.slice(0, 13).forEach((line, index) => {
-      drawLine(ctx, line, left, 440 + index * 21, { align: "left" });
+    entry.lines.forEach((line, index) => {
+      drawLine(ctx, line, left, top + index * 21);
     });
     const motif = book.front.motif.key;
-    if (hasMotif(motif)) {
-      drawMotif(ctx, motif, { cx: left + 24, cy: 300, size: 24, color: ink.accent, alpha: 0.8, lineWidth: 1, text: book.title });
+    if (entry.first && hasMotif(motif)) {
+      drawMotif(ctx, motif, { cx: left + 24, cy: top - 140, size: 24, color: ink.accent, alpha: 0.8, lineWidth: 1, text: book.title });
     }
   }
 };
