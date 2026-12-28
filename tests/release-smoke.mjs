@@ -37,12 +37,19 @@ async function exercise(reload) {
     await until(() => store.saveStatus(store.books[0].id) === "saved", "First write");
     // Deliver a queued scroll after the swatch has opened. Only a later
     // movement of the anchor should dismiss the colour picker.
-    const swatch = find("#studio-body .swatch--custom");
+    await document.fonts.ready;
+    await until(() => !find("#studio-body .pane.is-entering"), "Panel entrance");
+    const swatch = find("#studio-body .pane:not([hidden]) .swatch--custom");
+    const body = find("#studio-body");
     swatch.scrollIntoView({ block: "center", behavior: "instant" });
+    const top = body.scrollTop;
+    if (!top) throw new Error("Swatch did not scroll into view");
     swatch.click();
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    if (swatch.getAttribute("aria-expanded") !== "true") throw new Error("Colour picker closed on open");
-    find("#studio-body").scrollTop = 0;
+    if (swatch.getAttribute("aria-expanded") !== "true") {
+      throw new Error(`Colour picker closed on open (scroll position ${top} to ${body.scrollTop})`);
+    }
+    body.scrollTop = 0;
     await until(() => swatch.getAttribute("aria-expanded") === "false", "Colour picker stayed open");
     const field = find("#studio-body .field__input");
     // Refuse one real autosave. The previous record must survive and the

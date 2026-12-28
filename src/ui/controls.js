@@ -227,11 +227,18 @@ let openSelect = null;
 let activeSelectPress = null;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-// Scrolling a control into view can deliver a scroll event after its
-// popover has opened. Only dismiss it if its anchor actually moved.
-function anchorMoved(anchor, box) {
-  const current = anchor.getBoundingClientRect();
-  return !anchor.isConnected || current.left !== box.left || current.top !== box.top;
+// A queued scroll can arrive after a popover opens. Compare the actual
+// scroll offsets: a tab's entrance animation also moves the control.
+function scrollDismissal(anchor, close) {
+  const offsets = new Map();
+  for (let node = anchor.parentElement; node; node = node.parentElement) {
+    offsets.set(node, [node.scrollLeft, node.scrollTop]);
+  }
+  return (target) => {
+    const node = target === document ? document.scrollingElement : target;
+    const start = offsets.get(node);
+    if (!anchor.isConnected || (start && (start[0] !== node.scrollLeft || start[1] !== node.scrollTop))) close();
+  };
 }
 
 /**
@@ -292,7 +299,6 @@ export function select({ label, value, options, onChange, preview = null, face =
     list.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
     list.style.top = downward ? `${box.bottom + 6}px` : `${box.top - 6 - Math.min(wanted, height)}px`;
     list.dataset.side = downward ? "below" : "above";
-    return box;
   }
 
   function open() {
@@ -320,11 +326,11 @@ export function select({ label, value, options, onChange, preview = null, face =
     // Keep the focus on the button while the pointer works the list.
     list.addEventListener("pointerdown", (event) => event.preventDefault());
     document.body.append(list);
-    const box = place();
+    place();
     setActive(indexOf(current));
     button.setAttribute("aria-expanded", "true");
     button.classList.add("is-open");
-    openSelect = { close, owner: button, list, box };
+    openSelect = { close, owner: button, list, onScroll: scrollDismissal(button, close) };
     requestAnimationFrame(() => list?.classList.add("is-open"));
   }
 
@@ -438,15 +444,11 @@ document.addEventListener("pointerup", (event) => {
   if (item && dragged) press.finish(item);
 });
 
-// An open list follows nothing: a scroll elsewhere, a resize or a press
-// outside closes it.
+// A scroll of the anchor, a resize or an outside press closes the list.
 document.addEventListener("pointerdown", (event) => {
   if (!openSelect) return;
   if (openSelect.list.contains(event.target) || openSelect.owner.contains(event.target)) return;
   openSelect.close();
-}, true);
-document.addEventListener("scroll", (event) => {
-  if (openSelect && !openSelect.list.contains(event.target) && anchorMoved(openSelect.owner, openSelect.box)) openSelect.close();
 }, true);
 window.addEventListener("resize", () => openSelect?.close());
 
@@ -827,7 +829,6 @@ export function openColourPicker(anchor, value, onInput) {
     // The panel grows from the swatch that opened it.
     const origin = box.left + box.width / 2 - parseFloat(panel.style.left);
     panel.style.transformOrigin = `${origin}px ${below ? "0" : "100%"}`;
-    return box;
   }
 
   function close({ restore = false } = {}) {
@@ -850,9 +851,9 @@ export function openColourPicker(anchor, value, onInput) {
   });
   document.body.append(panel);
   show();
-  const box = place();
+  place();
   anchor.setAttribute("aria-expanded", "true");
-  openPicker = { anchor, panel, close, box };
+  openPicker = { anchor, panel, close, onScroll: scrollDismissal(anchor, close) };
   requestAnimationFrame(() => {
     if (openPicker?.panel !== panel) return;
     panel.classList.add("is-open");
@@ -876,6 +877,7 @@ document.addEventListener("pointerdown", (event) => {
   openPicker.close();
 }, true);
 document.addEventListener("scroll", (event) => {
-  if (openPicker && !openPicker.panel.contains(event.target) && anchorMoved(openPicker.anchor, openPicker.box)) openPicker.close();
+  openPicker?.onScroll(event.target);
+  openSelect?.onScroll(event.target);
 }, true);
 window.addEventListener("resize", () => openPicker?.close());
