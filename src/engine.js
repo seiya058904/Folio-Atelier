@@ -36,7 +36,7 @@ import { anchorAt, clipAnchor, locateAnchor, readTrail } from "./state/reading.j
 import { bindRenderer } from "./textures/gl.js";
 import { prefetchBoardGrain } from "./textures/faces.js";
 import { forgetMeasurements, pageFontRuns, paginate } from "./textures/pages.js";
-import { MATERIAL_LOOK, createWoodMicroMaps, getContactShadowTexture, getMaterialMaps } from "./textures/surface.js";
+import { MATERIAL_LOOK, createWoodMicroMaps, getContactShadowTexture, getMaterialMaps, getPaperFaceTexture } from "./textures/surface.js";
 import { ATELIER_PALETTE, interfacePalette, seededRandom } from "./util.js";
 
 const WOOD_TEXTURE_URL = "./assets/walnut.webp";
@@ -147,6 +147,8 @@ let bookends;
 let bookRigs = [];
 let hitTargets = [];
 let shelfJump = null;
+let fillingShelf = false;
+let shelfUploadPending = false;
 const SHELF_LOAD_RADIUS = 4;
 const SHELF_KEEP_RADIUS = 7;
 const SHELF_CACHE_SIZE = 2 * SHELF_KEEP_RADIUS + 1;
@@ -984,8 +986,10 @@ function compileQuietly(object) {
         return;
       }
       for (const material of materials) {
-        const program = renderer.properties.get(material).currentProgram;
-        if (!program || program.isReady()) materials.delete(material);
+        // r165 compiles a transparent double-sided mesh twice. Its last
+        // program may be ready while the reverse side is still linking.
+        const { programs } = renderer.properties.get(material);
+        if (!programs || [...programs.values()].every((program) => program.isReady())) materials.delete(material);
       }
       if (materials.size) setTimeout(check, 10);
       else resolve();
@@ -1017,9 +1021,21 @@ function prepareShelfLooks(rig, library) {
     needed.push(look);
   }
   if (!needed.length) return;
-  const group = rig.shaderVariants(needed);
+  const group = rig.shaderVariants(needed, library.length > SHELF_CACHE_SIZE ? library : null);
   compileQuietly(group).then(() => {
     group.children.forEach((stand) => keepCompiledMaterial(stand.material));
+    if (library.length <= SHELF_CACHE_SIZE || graphicsUnavailable) return;
+    // r165 defers shader diagnostics and uniform lookup until the first
+    // draw, even after parallel linking. Resolve one linked program per
+    // idle turn while the library is still. Never hold up a new selection.
+    const linked = [...compiledPrograms];
+    const reflect = () => {
+      if (suspended || graphicsUnavailable || mode !== "hero" || shelfJump || position !== targetPosition) return;
+      const program = linked.pop();
+      if (program?.program && program.isReady()) program.getUniforms();
+      if (linked.length) whenIdle(reflect);
+    };
+    whenIdle(reflect);
   });
 }
 
@@ -1193,7 +1209,7 @@ function keepCompiledMaterial(material) {
   delete properties.envMap;
 }
 
-function syncShelfRigs(snapExisting = false) {
+function syncShelfRigs(snapExisting = false, destination = null) {
   let changed = false;
   packedShelf = packShelf(books, position, spineMix, SHELF_KEEP_RADIUS + 1, shelfDrag);
   const large = books.length > SHELF_CACHE_SIZE;
@@ -1217,10 +1233,32 @@ function syncShelfRigs(snapExisting = false) {
     ? SHELF_KEEP_RADIUS : SHELF_LOAD_RADIUS + Number(shelfDrag.active);
   const first = large ? Math.max(0, Math.ceil(position - radius)) : 0;
   const last = large ? Math.min(books.length - 1, Math.floor(position + radius)) : books.length - 1;
+  // On a distant jump build only the two bindings we can actually paint
+  // first. Fill the live window nearest first, so an interruption never
+  // leaves construction queued for a shelf the reader has already left.
+  const stagger = large && mode === "hero" && !shelfDrag.active &&
+    (destination !== null || (fillingShelf && !snapExisting));
+  fillingShelf = false;
+  let nearest = -1;
   for (let slot = first; slot <= last; slot += 1) {
     const index = shelfDrag.active ? sourceIndex(slot, shelfDrag) : slot;
     if (bookRigs[index]) continue;
+    if (stagger) {
+      if (destination === null) {
+        if (nearest !== -1) fillingShelf = true;
+        if (nearest === -1 || Math.abs(slot - position) < Math.abs(nearest - position)) nearest = slot;
+        continue;
+      }
+      if (index !== destination && index !== Math.round(position)) {
+        fillingShelf = true;
+        continue;
+      }
+    }
     mountShelfRig(books[index], index);
+    changed = true;
+  }
+  if (nearest !== -1) {
+    mountShelfRig(books[nearest], nearest);
     changed = true;
   }
   if (changed) {
@@ -1482,7 +1520,13 @@ function selectIndex(index, origin) {
     position = reducedMotion ? targetPosition : targetPosition - Math.sign(distance) * 2;
     shelfSpring.velocity = 0;
     setHovered(-1);
-    syncShelfRigs(true);
+    shelfUploadPending = false;
+    // Keep the worker a few boards ahead. No back covers are visible here.
+    const middle = Math.round(position);
+    for (const slot of new Set([middle, targetPosition, middle - 1, middle + 1, middle - 2, middle + 2])) {
+      if (books[slot] && !bookRigs[slot]?.painted) prefetchBoardGrain(books[slot], quality.shelf, true);
+    }
+    syncShelfRigs(true, targetPosition);
     const job = compileVisibleScene();
     shelfJump = job;
     // A second jump can unmount these volumes before linking finishes.
@@ -1677,11 +1721,15 @@ function updateShelfLayout(delta) {
   // independently would squeeze a newly arrived book through a slower one.
   const together = spineMix > 0 && !shelfDrag.active && !rearranging;
   syncShelfRigs();
-  let paintBudget = 1;
+  const sweeping = mode === "hero" && books.length > SHELF_CACHE_SIZE && !shelfDrag.active;
+  // A newly painted neighbour becomes visible on the next pass. Reserve
+  // that pass for its texture uploads rather than painting a second book.
+  let paintBudget = Number(!sweeping || !shelfUploadPending);
+  shelfUploadPending = false;
   // On a distant jump the whole window may be blank. Spend the first
   // upload on the book in the middle, then on the destination, before
   // working outwards. Never pay for two new bindings in a single frame.
-  if (mode === "hero" && books.length > SHELF_CACHE_SIZE && !shelfDrag.active) {
+  if (sweeping && paintBudget) {
     const centre = bookRigs[Math.round(position)];
     const priority = centre && !centre.painted ? centre : bookRigs[selectedIndex];
     if (priority && !priority.painted && !(priority.arrival > 0)
@@ -1690,7 +1738,7 @@ function updateShelfLayout(delta) {
       paintBudget = 0;
     }
   }
-  lazyPaintPending = false;
+  lazyPaintPending = fillingShelf;
   bookRigs.forEach((rig, index) => {
     if (rig.root.parent !== shelfStage) return;
     // Waiting for its turn to be set down (see beginArrival).
@@ -1753,7 +1801,9 @@ function updateShelfLayout(delta) {
       if (paintBudget > 0) {
         paintBudget -= 1;
         paintRig(rig);
-      } else {
+        if (sweeping && (fillingShelf || Math.abs(position - targetPosition) > .5)) shelfUploadPending = true;
+      }
+      if (!rig.painted || shelfUploadPending) {
         lazyPaintPending = true;
         rig.root.visible = rig.hit.visible = false;
         return;
@@ -3108,6 +3158,7 @@ function frame(time) {
   updateDust();
   const themeIsMoving = updateTheme(delta);
 
+  let inspectingClosed = false;
   if (mode === "detail") {
     if (pageDrag.active) {
       pageDrag.progressVelocity = damp(pageDrag.progressVelocity, 0, 9, delta);
@@ -3126,7 +3177,13 @@ function frame(time) {
       activeBook.setCase(casePreview);
       motion = true;
     }
-    updatePaginatedBook(activeBook, delta, openAmount);
+    // A settled, shut book cannot turn a leaf during a camera-only move.
+    // Always run the first sample after input, edits or a pose change.
+    inspectingClosed = viewTween.active && viewTween.inspect && !wakeRender && !shadowHold &&
+      !openAmount && !readingOpen && !pageDrag.active && !activeBook.batch && !activeBook.hasBand &&
+      !detailBookHovered && !placement && !fanning && !readingAmount && !photoAmount &&
+      activeBook.frontPivot.rotation.y === 0 && coverSpring.velocity === 0;
+    if (!inspectingClosed) updatePaginatedBook(activeBook, delta, openAmount);
     updateReadingFit(delta);
     updateSheetShare(delta);
     updateReadingAmount(delta);
@@ -3187,6 +3244,7 @@ function frame(time) {
   // A new move wakes this frame immediately, even under reduced motion.
   const due = active || wakeRender || !keepGoing || frameStarted - lastRenderAt >= AMBIENT_FRAME_MS;
   if (due) {
+    const cameraOnly = inspectingClosed && !motion && !themeIsMoving;
     wakeRender = false;
     applyRenderScale(busy && keepGoing && !readingMode ? motionScale : 1);
     // Throttle 4096px shadow redraw to every 2nd frame during fast shelf sweeps,
@@ -3196,7 +3254,7 @@ function frame(time) {
     if (motion || shelfMoving || mode === "opening" || mode === "closing" || rebindTime < 1 || leavingRigs.length > 0) {
       if (!fastShelfSweep || shadowTick % 2 === 0) shadowHold = Math.max(shadowHold, fastShelfSweep ? 1 : 2);
     }
-    renderFrame();
+    renderFrame(cameraOnly);
     if (placement?.active && placement.amount === 1 && !viewTween.active && activeBook.frontPivot.rotation.y > -0.01) {
       placement.registration.update(viewWidth, viewHeight);
       placement.draw(placement.registration);
@@ -3356,15 +3414,26 @@ function disposeComposer() {
   occlusionPass = null;
 }
 
-function renderFrame() {
+function renderFrame(cameraOnly = false) {
   // Shadows are redrawn only when something that casts one has moved.
   renderer.shadowMap.needsUpdate = shadowHold > 0;
   if (shadowHold > 0) shadowHold -= 1;
-  if (composer) composer.render();
-  else {
-    renderer.render(scene, camera);
-    sceneStats.calls = renderer.info.render.calls;
-    sceneStats.triangles = renderer.info.render.triangles;
+  // The camera is independent of the scene tree. Dust is the only moving
+  // object during an otherwise static inspection of a closed binding.
+  const auto = scene.matrixWorldAutoUpdate;
+  if (cameraOnly) {
+    dustPoints?.updateMatrixWorld();
+    scene.matrixWorldAutoUpdate = false;
+  }
+  try {
+    if (composer) composer.render();
+    else {
+      renderer.render(scene, camera);
+      sceneStats.calls = renderer.info.render.calls;
+      sceneStats.triangles = renderer.info.render.triangles;
+    }
+  } finally {
+    scene.matrixWorldAutoUpdate = auto;
   }
   if (perf.syncGpu) renderer.getContext().finish();
 }
@@ -4218,14 +4287,16 @@ async function initialize(options) {
   }
   const linking = compileVisibleScene();
   // The CPU would otherwise be idle while ANGLE links the first room.
-  // Prepare only coverings actually owned, one per idle turn, without
+  // Prepare only coverings and stocks actually owned, one per idle turn, without
   // building distant books or uploading their maps. Stop when linking ends.
   if (books.length > SHELF_CACHE_SIZE) {
     const kinds = [...new Set(books.map((book) => book.material.kind))];
+    const stocks = [...new Set(books.map((book) => book.interior.paper))];
     const prepare = () => {
       if (sceneReady || suspended || graphicsUnavailable) return;
-      getMaterialMaps(kinds.pop());
-      if (kinds.length) whenIdle(prepare);
+      if (kinds.length) getMaterialMaps(kinds.pop());
+      else getPaperFaceTexture(stocks.pop());
+      if (kinds.length || stocks.length) whenIdle(prepare);
     };
     whenIdle(prepare);
   }
@@ -5108,9 +5179,7 @@ function stageFrame() {
   const w = base.width * 0.5 * scale * trim;
   const h = base.height * 0.5 * scale * trim;
   const d = (base.depth * 0.5 * data.structure.bulk + 0.018) * scale;
-  plainCamera.copy(camera);
-  plainCamera.zoom = 1;
-  plainCamera.clearViewOffset();
+  preparePlainCamera();
   if (mode === "detail") {
     plainCamera.position.sub(controls.target).setLength(inspectCameraPosition.distanceTo(inspectPosition)).add(inspectPosition);
   } else if (mode === "closing") {
@@ -5152,6 +5221,21 @@ function stageFrame() {
 }
 
 const plainCamera = new THREE.PerspectiveCamera();
+
+// Framing uses the lens without zoom or view offset. Its projection only
+// changes with the lens or aspect, not every time the eye moves.
+function preparePlainCamera() {
+  plainCamera.position.copy(camera.position);
+  plainCamera.quaternion.copy(camera.quaternion);
+  plainCamera.up.copy(camera.up);
+  if (plainCamera.aspect !== camera.aspect || plainCamera.fov !== camera.fov) {
+    plainCamera.aspect = camera.aspect;
+    plainCamera.fov = camera.fov;
+    plainCamera.near = camera.near;
+    plainCamera.far = camera.far;
+    plainCamera.updateProjectionMatrix();
+  }
+}
 const spinePoint = new THREE.Vector3();
 
 /** Fit both boards in perspective. In particular a large trim on a narrow
@@ -5164,9 +5248,7 @@ function readingModeFrame() {
   const w = base.width * .5 * trim * scale;
   const h = base.height * .5 * trim * scale;
   const d = (base.depth * .5 * data.structure.bulk + .022) * scale;
-  plainCamera.copy(camera);
-  plainCamera.zoom = 1;
-  plainCamera.clearViewOffset();
+  preparePlainCamera();
   plainCamera.updateMatrixWorld();
   stageBounds.makeEmpty();
   const extend = (x, y, z) => {
@@ -5304,9 +5386,7 @@ function photoComposition() {
   const { frontCover, backCover, ribbons, base } = activeBook;
   const home = inspectCameraPosition.distanceTo(inspectCameraTarget);
   const radius = viewTween.active ? viewTween.current.radius : viewTween.to.radius;
-  plainCamera.copy(camera);
-  plainCamera.zoom = 1;
-  plainCamera.clearViewOffset();
+  preparePlainCamera();
   plainCamera.position.sub(controls.target).setLength(Math.max(home * 1.04, radius)).add(inspectCameraTarget);
   plainCamera.updateMatrixWorld();
   photoBounds.makeEmpty();

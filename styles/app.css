@@ -5543,6 +5543,7 @@ html[lang="zh-CN"] :is(.stage-bar__photo, .photo-pill, .photo-template-btn) {
   .reader-bar__status { width: 74px; }
 }
 @media (max-width: 350px) {
+  .studio__tabs .tab { padding-inline: 3px; }
   .masthead__identity { gap: 4px; }
   .masthead__identity strong { font-size: 1rem; }
   .experience .slider.audio-volume { width: 34px; }

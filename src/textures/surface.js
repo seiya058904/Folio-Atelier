@@ -507,6 +507,13 @@ export function paintMaterialBase(ctx, width, height, color, kind, seed, { spine
   const pixelWidth = Math.round(width * transform.a);
   const pixelHeight = Math.round(height * transform.d);
   const studio = pixelWidth * pixelHeight > GRAIN_CACHE_PIXELS;
+  if (!studio && !overlay && transform.b === 0 && transform.c === 0) {
+    const ready = grainCaches.small.entries.get(grainKey(pixelWidth, pixelHeight, width, height, kind, seed, spine, flip));
+    if (ready) {
+      ctx.drawImage(ready, 0, 0, width, height);
+      return;
+    }
+  }
   if ((overlay || studio) && transform.b === 0 && transform.c === 0 && pixelWidth > 0 && pixelHeight > 0) {
     ctx.drawImage(grainOverlay(pixelWidth, pixelHeight, width, height, kind, seed, spine, flip), 0, 0, width, height);
     return;
@@ -602,6 +609,8 @@ function worker() {
  * studio size). Anything already cached or on its way is skipped.
  */
 export function prefetchGrain(pixelWidth, pixelHeight, width, height, kind, seed, spine = false, flip = false) {
+  // Never queue an entire run of fast shelf jumps behind the worker.
+  if (grainPending.size >= 16 && pixelWidth * pixelHeight <= GRAIN_CACHE_PIXELS) return;
   const key = grainKey(pixelWidth, pixelHeight, width, height, kind, seed, spine, flip);
   if (grainPending.has(key) || cacheFor(pixelWidth, pixelHeight).entries.has(key)) return;
   const target = worker();

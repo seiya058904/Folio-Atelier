@@ -132,7 +132,9 @@ python tools/atelier-proof.py http://127.0.0.1:4173/ --out ../folio-proofs/ateli
 python tools/shelf-stress.py trial1 http://127.0.0.1:4173/ --out ../folio-proofs --fixture ../folio-proofs/shelf.json --verify
 ```
 
-Reuse the shelf fixture with a different tag for comparable measurements. The studio proof covers desktop and touch emulation, rendering, reading, saving, export, interrupted imports, two-tab handoff and graphics recovery. The [Pages workflow](.github/workflows/pages.yml) checks syntax and the Node tests, then publishes `index.html`, `src/`, `styles/` and `assets/` from `main`. Screenshots and development tools stay outside the site.
+Reuse the shelf fixture with a different tag for comparable measurements. Add `--series` to repeat the sweep after warming the shelf and record three camera sequences. The stress JSON separates frame intervals, long tasks, synchronous selection time and the first frame with a painted, visible target. Heap samples cover JavaScript only. The studio proof covers desktop and touch emulation, rendering, reading, saving, export, interrupted imports, two-tab handoff and graphics recovery.
+
+The [Pages workflow](.github/workflows/pages.yml) checks syntax, runs the Node tests and opens a fresh Chrome profile to check creation, the colour picker, a failed autosave, retry, reload, reading and a page turn before publishing `index.html`, `src/`, `styles/` and `assets/` from `main`. Run `node tests/release-smoke.mjs 4173` against the local server with Node 22.4 or later. Set `CHROME_BIN` to the Chrome executable if it is not available as `google-chrome`. This check uses software WebGL. Run performance comparisons separately on hardware. Screenshots and development tools stay outside the site.
 
 <details>
 <summary><strong>Rendering and source map</strong></summary>

@@ -12,17 +12,21 @@ parser.add_argument("url", help="Site base URL, without a query string")
 parser.add_argument("--out", type=Path, required=True)
 parser.add_argument("--fixture", type=Path, help="Reuse the same 96 book records across revisions, creating the file on first use")
 parser.add_argument("--ignore-certificate-errors", action="store_true")
+parser.add_argument("--series", action="store_true", help="Add a warmed sweep and three 150-frame camera samples")
 parser.add_argument("--verify", action="store_true", help="Assert optimized shelf, contents and mobile behavior")
 args = parser.parse_args()
 out = args.out
 out.mkdir(parents=True, exist_ok=True)
 tag, base = args.tag, args.url.rstrip("/") + "/"
-chrome_args = ["--ignore-certificate-errors"] if args.ignore_certificate_errors else []
+chrome_args = ["--enable-precise-memory-info"]
+if args.ignore_certificate_errors:
+    chrome_args.append("--ignore-certificate-errors")
 
 with sync_playwright() as p:
     browser=p.chromium.launch(channel='chrome',headless=True,args=chrome_args)
     c=browser.new_context(viewport={'width':1440,'height':900},device_scale_factor=1)
     page=c.new_page()
+    page.route("**/*", lambda route: route.continue_())
     errors=[]
     page.on('pageerror',lambda err: errors.append(str(err)))
     page.goto(base+'?perf&quality=high&lang=en',wait_until='domcontentloaded',timeout=90000)
@@ -53,7 +57,9 @@ with sync_playwright() as p:
     if fixture and saved is None:
         with fixture.open("x", encoding="utf8") as stream:
             json.dump(records, stream, ensure_ascii=False)
-    page.add_init_script('''window.tasks=[]; new PerformanceObserver(l=>tasks.push(...l.getEntries().map(e=>e.duration))).observe({type:'longtask',buffered:true})''')
+    page.add_init_script('''window.tasks=[];
+      new PerformanceObserver(list => tasks.push(...list.getEntries().map(({startTime, duration}) =>
+        ({startTime, duration})))).observe({type:'longtask',buffered:true})''')
     page.reload(wait_until='domcontentloaded',timeout=90000)
     page.bring_to_front()
     page.wait_for_function('window.__folio && document.querySelector("#loading").hidden',timeout=90000)
@@ -63,7 +69,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(out/(tag+'-shelf.png')),animations='disabled')
     result=page.evaluate('''() => {
       const e=__folio.engine; const r=e.debug.rigs;
-      return {bookCount:__folio.store.books.length,resident:r.filter(Boolean).length,scene:e.debug.scene.getObjectByName('continuous-shelf-stage').children.length,longTasks:tasks.map(Math.round)}
+      return {bookCount:__folio.store.books.length,resident:r.filter(Boolean).length,scene:e.debug.scene.getObjectByName('continuous-shelf-stage').children.length,longTasks:tasks.map(t=>Math.round(t.duration))}
     }''')
     result['bootReady'] = ready
     result['gpu']=page.evaluate('''() => {
@@ -71,45 +77,96 @@ with sync_playwright() as p:
       const info=gl.getExtension('WEBGL_debug_renderer_info');
       return [navigator.userAgent,info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL),__folio.engine.quality];
     }''')
-    page.evaluate('''() => {
-      __folioPerf.reset();
-      // The sample includes a 1.7 s pause. With enough idle time the
-      // selected book can legitimately prepare its back before pickup.
-      window.backPaints = [];
-      window.originalPaint = __folioPerf.paint;
-      __folioPerf.paint = function (name, run) {
-        if (name === "back") {
-          const {selectedIndex, shelfMoving} = __folio.engine;
-          backPaints.push({selectedIndex, shelfMoving});
-        }
-        return originalPaint.call(this, name, run);
-      };
-      window.sweepTimes = [];
-      window.sweeping = true;
-      function sample(now) {
-        if (!window.sweeping) return;
-        sweepTimes.push(now);
-        requestAnimationFrame(sample);
-      }
-      requestAnimationFrame(sample);
-    }''')
-    for index in [12,24,36,48,60,72,84,95,0,95]:
-        page.evaluate('(i)=>__folio.engine.select(i)',index)
-        page.wait_for_timeout(370)
-    page.wait_for_timeout(1700)
-    result['sweep']=page.evaluate('''() => {
-      window.sweeping = false;
-      __folioPerf.paint = originalPaint;
-      const gaps = sweepTimes.slice(1).map((time, index) => time - sweepTimes[index]).sort((a, b) => a - b);
-      return {
-        perf: __folioPerf.snapshot(),
-        backPaints,
-        raf: {count: gaps.length, p50: gaps[Math.floor(gaps.length * .5)], p95: gaps[Math.floor(gaps.length * .95)], max: gaps.at(-1), over50: gaps.filter(ms => ms > 50).length},
-        long: tasks.slice(),
-        resident: __folio.engine.debug.rigs.filter(Boolean).length,
-        title: document.querySelector('#selection-title').textContent
-      };
-    }''')
+    def sample(camera=False):
+        page.evaluate('''() => {
+          __folioPerf.reset();
+          // The sample includes a 1.7 s pause. With enough idle time the
+          // selected book can legitimately prepare its back before pickup.
+          window.backPaints = [];
+          window.originalPaint = __folioPerf.paint;
+          __folioPerf.paint = function (name, run) {
+            if (name === "back") {
+              const {selectedIndex, shelfMoving} = __folio.engine;
+              backPaints.push({selectedIndex, shelfMoving});
+            }
+            return originalPaint.call(this, name, run);
+          };
+          window.sweepTimes = [];
+          window.jumps = [];
+          window.peakJSHeapBytes = 0;
+          window.minimumScale = 1;
+          window.sweeping = true;
+          function sample(now) {
+            if (!window.sweeping) return;
+            sweepTimes.push(now);
+            peakJSHeapBytes = Math.max(peakJSHeapBytes, performance.memory?.usedJSHeapSize || 0);
+            minimumScale = Math.min(minimumScale, __folio.engine.debug.renderScale);
+            const current = jumps.at(-1);
+            if (current && current.readyMs === null) {
+              const rig = __folio.engine.debug.rigs[current.index];
+              if (rig?.painted && rig.root.visible) current.readyMs = performance.now() - current.start;
+            }
+            requestAnimationFrame(sample);
+          }
+          requestAnimationFrame(sample);
+          return new Promise(requestAnimationFrame);
+        }''')
+        if camera:
+            page.evaluate('''async () => {
+              const views = ["back", "details", "front", "spine"];
+              for (let frame = 0; frame < 150; frame++) {
+                await new Promise(requestAnimationFrame);
+                if (frame % 38 === 0) __folio.engine.focusView(views[frame / 38]);
+              }
+            }''')
+        else:
+            for index in [12,24,36,48,60,72,84,95,0,95]:
+                page.evaluate('''index => {
+                  const start = performance.now();
+                  __folio.engine.select(index);
+                  jumps.push({index, start, syncMs: performance.now() - start, readyMs: null});
+                }''', index)
+                page.wait_for_timeout(370)
+            page.wait_for_timeout(1700)
+        return page.evaluate('''async () => {
+          window.sweeping = false;
+          __folioPerf.paint = originalPaint;
+          const gaps = sweepTimes.slice(1).map((time, index) => time - sweepTimes[index]).sort((a, b) => a - b);
+          const perf = __folioPerf.snapshot();
+          const end = performance.now();
+          // Let the observer deliver the final task. Exclude boot and teardown.
+          await new Promise(resolve => setTimeout(resolve, 100));
+          const long = tasks.filter(t => t.startTime >= sweepTimes[0] && t.startTime < end).map(t => t.duration);
+          return {
+            perf, backPaints, jumps, minimumScale, peakJSHeapBytes: peakJSHeapBytes || null,
+            raf: {count: gaps.length, p50: gaps[Math.floor(gaps.length * .5)], p95: gaps[Math.floor(gaps.length * .95)],
+              p99: gaps[Math.floor(gaps.length * .99)], max: gaps.at(-1), over50: gaps.filter(ms => ms > 50).length},
+            long, longestTask: Math.max(0, ...long),
+            resident: __folio.engine.debug.rigs.filter(Boolean).length,
+            title: document.querySelector('#selection-title').textContent
+          };
+        }''')
+
+    result['sweep'] = sample()
+    if args.series:
+        page.evaluate('__folio.engine.select(0)')
+        page.wait_for_timeout(2000)
+        result['warm'] = sample()
+        page.evaluate('__folio.engine.select(0)')
+        page.wait_for_timeout(2000)
+        page.locator('#inspect').click()
+        page.wait_for_function('__folio.engine.mode==="detail"')
+        page.wait_for_timeout(1800)
+        page.mouse.move(2, 2)
+        result['camera'] = []
+        for _ in range(3):
+            result['camera'].append(sample(camera=True))
+            page.wait_for_timeout(1050)
+        page.locator('#close-detail').click()
+        page.wait_for_function('__folio.engine.mode==="hero"')
+        page.evaluate('__folio.engine.select(95)')
+        page.wait_for_timeout(2000)
+
     page.locator('#inspect').click()
     page.wait_for_function('__folio.engine.mode==="detail"')
     page.wait_for_timeout(1100)
@@ -178,11 +235,15 @@ with sync_playwright() as p:
     result['mobile']['importVisible'] = m.locator('#import-book').is_visible()
     result['errors']=errors
     (out/(tag+'-stress.json')).write_text(json.dumps(result,indent=2,ensure_ascii=False),encoding='utf-8')
-    print(json.dumps({k:v for k,v in result.items() if k not in ('sweep','longTasks')},ensure_ascii=True),flush=True)
+    print(json.dumps({k:v for k,v in result.items() if k not in ('sweep','warm','camera','longTasks')},ensure_ascii=True),flush=True)
     if args.verify:
         assert not errors, errors
         assert result['bookCount'] == 96 and result['resident'] <= 9
         assert result['sweep']['resident'] <= 16 and result['sweep']['title'] == "Archive volume 096"
+        assert result['sweep']['jumps'][-1]['readyMs'] is not None
+        if args.series:
+            assert result['warm']['jumps'][-1]['readyMs'] is not None
+            assert all(entry['raf']['count'] >= 149 for entry in result['camera'])
         backs = result['sweep']['backPaints']
         assert len(backs) == result['sweep']['perf']['paints'].get('back', {}).get('count', 0)
         assert backs in ([], [{'selectedIndex': 95, 'shelfMoving': False}]), backs

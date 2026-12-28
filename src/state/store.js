@@ -8,6 +8,10 @@ import * as storage from "./storage.js";
 
 const HISTORY_LIMIT = 80;
 const COALESCE_MS = 700;
+// A long uninterrupted typing or dragging session must not postpone every
+// write until the user stops. Keep the short trailing save for the last edit.
+const SAVE_PAUSE_MS = 450;
+const SAVE_INTERVAL_MS = 2500;
 // The order of the books on the shelf (a list of ids). Books not in it go
 // after, oldest first.
 const ORDER_KEY = "folio-atelier-order";
@@ -83,7 +87,7 @@ export function createStore() {
       savers.set(book.id, debounce(() => {
         const current = books.find((candidate) => candidate.id === book.id);
         if (current) persist(current);
-      }, 450));
+      }, SAVE_PAUSE_MS, SAVE_INTERVAL_MS));
     }
     pending.set(book.id, ++revision);
     emit("saving", { book });

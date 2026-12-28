@@ -33,6 +33,12 @@ jobs:
           done
       - name: Check preset and saved book contracts
         run: node --test tests/presets.test.mjs
+      - name: Check studio, autosave and reading in Chrome
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          node tests/release-smoke.mjs
       - name: Assemble the static site
         run: |
           mkdir dist

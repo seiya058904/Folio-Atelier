@@ -36,11 +36,14 @@ export function deepClone(value) {
     : JSON.parse(JSON.stringify(value));
 }
 
-export function debounce(fn, wait) {
+export function debounce(fn, wait, maxWait = 0) {
   let timer = 0;
+  let deadline = 0;
   let pending;
   const run = () => {
-    timer = 0;
+    clearTimeout(timer);
+    clearTimeout(deadline);
+    timer = deadline = 0;
     const args = pending;
     pending = null;
     fn(...args);
@@ -49,15 +52,15 @@ export function debounce(fn, wait) {
     clearTimeout(timer);
     pending = args;
     timer = setTimeout(run, wait);
+    if (maxWait && !deadline) deadline = setTimeout(run, maxWait);
   };
   debounced.flush = () => {
-    if (!timer) return;
-    clearTimeout(timer);
-    run();
+    if (timer) run();
   };
   debounced.cancel = () => {
     clearTimeout(timer);
-    timer = 0;
+    clearTimeout(deadline);
+    timer = deadline = 0;
     pending = null;
   };
   return debounced;

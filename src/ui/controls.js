@@ -227,6 +227,13 @@ let openSelect = null;
 let activeSelectPress = null;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
+// Scrolling a control into view can deliver a scroll event after its
+// popover has opened. Only dismiss it if its anchor actually moved.
+function anchorMoved(anchor, box) {
+  const current = anchor.getBoundingClientRect();
+  return !anchor.isConnected || current.left !== box.left || current.top !== box.top;
+}
+
 /**
  * A select-only combobox (WAI-ARIA pattern): the button keeps focus and
  * points at the active option. `preview(option)` may return a small node
@@ -285,6 +292,7 @@ export function select({ label, value, options, onChange, preview = null, face =
     list.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
     list.style.top = downward ? `${box.bottom + 6}px` : `${box.top - 6 - Math.min(wanted, height)}px`;
     list.dataset.side = downward ? "below" : "above";
+    return box;
   }
 
   function open() {
@@ -312,11 +320,11 @@ export function select({ label, value, options, onChange, preview = null, face =
     // Keep the focus on the button while the pointer works the list.
     list.addEventListener("pointerdown", (event) => event.preventDefault());
     document.body.append(list);
-    place();
+    const box = place();
     setActive(indexOf(current));
     button.setAttribute("aria-expanded", "true");
     button.classList.add("is-open");
-    openSelect = { close, owner: button, list };
+    openSelect = { close, owner: button, list, box };
     requestAnimationFrame(() => list?.classList.add("is-open"));
   }
 
@@ -438,7 +446,7 @@ document.addEventListener("pointerdown", (event) => {
   openSelect.close();
 }, true);
 document.addEventListener("scroll", (event) => {
-  if (openSelect && !openSelect.list.contains(event.target)) openSelect.close();
+  if (openSelect && !openSelect.list.contains(event.target) && anchorMoved(openSelect.owner, openSelect.box)) openSelect.close();
 }, true);
 window.addEventListener("resize", () => openSelect?.close());
 
@@ -819,6 +827,7 @@ export function openColourPicker(anchor, value, onInput) {
     // The panel grows from the swatch that opened it.
     const origin = box.left + box.width / 2 - parseFloat(panel.style.left);
     panel.style.transformOrigin = `${origin}px ${below ? "0" : "100%"}`;
+    return box;
   }
 
   function close({ restore = false } = {}) {
@@ -841,10 +850,11 @@ export function openColourPicker(anchor, value, onInput) {
   });
   document.body.append(panel);
   show();
-  place();
+  const box = place();
   anchor.setAttribute("aria-expanded", "true");
-  openPicker = { anchor, panel, close };
+  openPicker = { anchor, panel, close, box };
   requestAnimationFrame(() => {
+    if (openPicker?.panel !== panel) return;
     panel.classList.add("is-open");
     field.focus({ preventScroll: true });
   });
@@ -866,6 +876,6 @@ document.addEventListener("pointerdown", (event) => {
   openPicker.close();
 }, true);
 document.addEventListener("scroll", (event) => {
-  if (openPicker && !openPicker.panel.contains(event.target)) openPicker.close();
+  if (openPicker && !openPicker.panel.contains(event.target) && anchorMoved(openPicker.anchor, openPicker.box)) openPicker.close();
 }, true);
 window.addEventListener("resize", () => openPicker?.close());

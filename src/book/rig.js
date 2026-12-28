@@ -2192,6 +2192,16 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     endpaperMaterial.map = targets.endpaper.texture;
   }
 
+  function foilFinish(foil) {
+    const metallic = foil.metalness > 0.5;
+    const matte = foil.texture === "matte";
+    return {
+      clearcoat: matte ? 0 : metallic ? 0.2 : 0.04,
+      anisotropy: matte ? 0 : foil.texture === "brushed" ? 0.9 : metallic ? 0.34 : 0,
+      iridescence: foil.iridescence || 0
+    };
+  }
+
   function applyLook() {
     const spec = rig.data;
     bindPaintedMaps();
@@ -2252,10 +2262,8 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     const metallic = spec.foil.metalness > 0.5;
     const texture = spec.foil.texture || "polished";
     const foilRough = Math.min(1, spec.foil.roughness + (texture === "matte" ? 0.34 : texture === "brushed" ? 0.06 : 0));
-    const foilClearcoat = texture === "matte" ? 0 : metallic ? 0.2 : 0.04;
+    const { clearcoat: foilClearcoat, anisotropy, iridescence } = foilFinish(spec.foil);
     const foilEnv = (metallic ? 2.15 : 1) * (texture === "matte" ? 0.62 : 1);
-    const anisotropy = texture === "matte" ? 0 : texture === "brushed" ? 0.9 : metallic ? 0.34 : 0;
-    const iridescence = spec.foil.iridescence || 0;
 
     [foilArt, spineFoilArt, backFoilArt].forEach((material) => {
       material.color.setRGB(1, 1, 1);
@@ -2576,7 +2584,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   }
 
   /** Stand-ins for every switchable shader feature combination so edits never compile mid-frame. */
-  function shaderVariants(shelfLooks = null) {
+  function shaderVariants(shelfLooks = null, library = null) {
     const group = new THREE.Group();
     const variant = (source, mesh, set) => {
       const saved = source.userData;
@@ -2610,6 +2618,37 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
       const faded = (target) => { target.transparent = true; };
       for (const part of [frontGroove, headbands[0], casePanels[0], caseLabel, claspUnits[0].plate, bandFront]) {
         variant(part.material, part, faded);
+      }
+      // A remote selection can expose these fittings at full opacity
+      // without ever crossing a shelf margin. Link only owned finishes.
+      if (library) {
+        // The standard metal stops below don't cover matte or iridescent
+        // foils. A double-sided spine needs both sides linked before use.
+        const finishes = new Set();
+        for (const volume of library) {
+          const finish = foilFinish(volume.foil);
+          if (finish.clearcoat && !finish.iridescence) continue;
+          const key = Number(!!finish.clearcoat) + 2 * !!finish.anisotropy + 4 * !!finish.iridescence;
+          if (finishes.has(key)) continue;
+          finishes.add(key);
+          for (const part of [foilPlane, spineFoil]) {
+            variant(part.material, part, (target) => Object.assign(target, finish));
+          }
+        }
+        const solid = (target) => { target.transparent = false; };
+        if (library.some((volume) => volume.front.seal?.show)) {
+          variant(sealMaterial, seal, solid);
+          variant(sealMaterial, seal, faded);
+        }
+        if (library.some((volume) => volume.structure.slipcase.show)) {
+          for (const part of [casePanels[0], caseLabel]) variant(part.material, part, solid);
+        }
+        if (library.some((volume) => volume.structure.penLoop.show)) {
+          for (const part of [penTube, penTab]) {
+            variant(part.material, part, solid);
+            variant(part.material, part, faded);
+          }
+        }
       }
       for (const sheen of [0, .02]) {
         variant(headTailEdgeMaterial, foreEdge, (target) => {

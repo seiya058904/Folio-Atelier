@@ -15,7 +15,26 @@ import { cutDie } from "../src/textures/die.js";
 import { anchorAt, clipAnchor, locateAnchor, paragraphs, readTrail, saveTrail } from "../src/state/reading.js";
 import { hasMotif } from "../src/textures/motifs.js";
 import { fitDisplayText, lineString, pageChunks, pairColumns, tokenize } from "../src/textures/text.js";
-import { derivePalette, interfacePalette, luminance, mixHex } from "../src/util.js";
+import { debounce, derivePalette, interfacePalette, luminance, mixHex } from "../src/util.js";
+
+test("continuous edits checkpoint the latest draft and leave no late writes after flush or cancel", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const saved = [];
+  const save = debounce((text) => saved.push(text), 450, 2500);
+  for (let i = 0; i < 25; i++) {
+    save(i);
+    t.mock.timers.tick(100);
+  }
+  assert.deepEqual(saved, [24]);
+  save(25);
+  t.mock.timers.tick(450);
+  save(26);
+  save.flush();
+  save(27);
+  save.cancel();
+  t.mock.timers.tick(3000);
+  assert.deepEqual(saved, [24, 25, 26]);
+});
 
 test("the import map loads the pinned r165 runtime, add-ons and licence from the site", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");

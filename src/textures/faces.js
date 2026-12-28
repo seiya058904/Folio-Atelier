@@ -209,12 +209,12 @@ function withFinish(layers, element, draw) {
  * thread). The calls mirror `paintMaterialBase` in `paintBoard` and
  * `paintSpine`, which must stay in step with this.
  */
-export function prefetchBoardGrain(book, scale) {
+export function prefetchBoardGrain(book, scale, shelf = false) {
   const material = book.material;
   const twoTone = material.binding === "quarter" || material.binding === "half";
   const board = FACE_SIZE.front;
   const px = (size) => [Math.round(size.width * scale), Math.round(size.height * scale), size.width, size.height];
-  ["front", "back"].forEach((face) => {
+  (shelf ? ["front"] : ["front", "back"]).forEach((face) => {
     const seed = book.seed + (face === "back" ? 3 : 0);
     const flip = face === "back";
     prefetchGrain(...px(board), material.kind, seed, false, flip);
