@@ -493,6 +493,7 @@ const ZH = {
   "Reload": "重新加载",
   "{n} days ago": "{n} 天前",
   "Some books could not be read. Their original files are unchanged.": "部分书籍暂时无法读取，原文件已保留。",
+  "The library could not be read. Unsaved drafts are kept until it loads again.": "书库暂时无法读取，未保存的草稿已保留，重新读取后再行恢复。",
   "This browser is not letting the atelier save. Books made now last until the tab closes; export them to keep them.": "此浏览器不允许工坊保存。现在做的书只保留到标签页关闭，请导出以留存。",
   "Your books were last exported {when}. Clearing site data would remove them.": "上次导出书库是{when}。清除网站数据会删掉这些书。",
   "Your books live only in this browser. Export a copy to keep them safe.": "你的书只保存在这个浏览器里。导出一份副本更安心。",

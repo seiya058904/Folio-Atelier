@@ -635,7 +635,9 @@ export function createLibraryUi({ store, engine, audio, openCatalog }) {
     if (store.readError) {
       notice("library", {
         tone: "error",
-        text: t("Some books could not be read. Their original files are unchanged."),
+        text: t(store.deferredDrafts
+          ? "The library could not be read. Unsaved drafts are kept until it loads again."
+          : "Some books could not be read. Their original files are unchanged."),
         actions: [{ label: t("Reload"), onClick: () => location.reload() }]
       });
     }

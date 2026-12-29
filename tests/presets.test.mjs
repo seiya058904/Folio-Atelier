@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { test } from "node:test";
@@ -788,5 +789,148 @@ test("ownership hand-off ignores expired takeover requests to avoid dual lockout
     globalThis.BroadcastChannel = origChannel;
     if (origLocks) Object.defineProperty(globalThis.navigator, "locks", origLocks);
     else delete globalThis.navigator.locks;
+  }
+});
+
+test("store.init defers drafts on library read failure and preserves recovery contracts", () => {
+  const harness = `
+    import assert from "node:assert/strict";
+    globalThis.location = new URL("http://localhost/?lang=en");
+    const scenario = process.env.FOLIO_RECOVERY_CASE;
+    const makeBook = (id, title, updatedAt) => ({
+      id, title, author: "Author", version: 1, createdAt: 10, updatedAt, pages: []
+    });
+    const canonical = makeBook("book-1", "Canonical New", 200);
+    const oldDraft = makeBook("book-1", "Draft Old", 100);
+    const oldCanonical = makeBook("book-1", "Canonical Old", 100);
+    const newDraft = makeBook("book-1", "Draft New", 200);
+    const corrupt = { id: "corrupt-1", version: 99, title: "Future format" };
+    const corruptDraft = makeBook("corrupt-1", "Corrupt Draft", 250);
+    const dbBooks = new Map();
+    const ls = new Map();
+    const puts = [];
+    let failGetAll = false;
+    const seedDraft = (book, savedAt = book.updatedAt) => {
+      ls.set("folio-atelier-draft-" + book.id, JSON.stringify({ id: book.id, savedAt, book }));
+    };
+    if (scenario === "read-fail-old-draft") {
+      dbBooks.set(canonical.id, canonical);
+      seedDraft(oldDraft);
+      failGetAll = true;
+    } else if (scenario === "read-ok-newer-canonical") {
+      dbBooks.set(canonical.id, canonical);
+      seedDraft(oldDraft);
+    } else if (scenario === "read-ok-newer-draft") {
+      dbBooks.set(oldCanonical.id, oldCanonical);
+      seedDraft(newDraft);
+    } else if (scenario === "read-ok-empty-store") {
+      seedDraft(newDraft);
+    } else if (scenario === "read-ok-corrupt-record") {
+      dbBooks.set(corrupt.id, corrupt);
+      seedDraft(corruptDraft);
+    }
+    globalThis.localStorage = {
+      get length() { return ls.size; },
+      key(i) { return [...ls.keys()][i] ?? null; },
+      getItem(k) { return ls.has(k) ? ls.get(k) : null; },
+      setItem(k, v) { ls.set(k, String(v)); },
+      removeItem(k) { ls.delete(k); }
+    };
+    const makeDb = () => ({
+      objectStoreNames: { contains: () => true },
+      createObjectStore() {},
+      close() {},
+      transaction() {
+        const tx = {
+          error: null, oncomplete: null, onerror: null, onabort: null, abort() {},
+          objectStore() {
+            return {
+              getAll() {
+                const req = { result: undefined, onsuccess: null };
+                queueMicrotask(() => {
+                  if (failGetAll) {
+                    tx.error = new Error("Injected getAll failure");
+                    tx.onerror?.();
+                  } else {
+                    req.result = [...dbBooks.values()];
+                    req.onsuccess?.();
+                    tx.oncomplete?.();
+                  }
+                });
+                return req;
+              },
+              put(value) {
+                puts.push({ id: value.id, title: value.title, updatedAt: value.updatedAt });
+                dbBooks.set(value.id, value);
+                const req = { result: value.id, onsuccess: null };
+                queueMicrotask(() => { req.onsuccess?.(); tx.oncomplete?.(); });
+                return req;
+              }
+            };
+          }
+        };
+        return tx;
+      }
+    });
+    globalThis.indexedDB = {
+      open() {
+        const req = { result: makeDb(), onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null };
+        queueMicrotask(() => req.onsuccess?.());
+        return req;
+      }
+    };
+    const { createStore } = await import("./src/state/store.js");
+    const store = createStore();
+    await store.init();
+    await new Promise((r) => setTimeout(r, 25));
+    if (scenario === "read-fail-old-draft") {
+      assert.ok(store.readError);
+      assert.equal(store.deferredDrafts, true);
+      assert.equal(store.books.length, 0);
+      assert.deepEqual(puts, []);
+      assert.equal(dbBooks.get("book-1").title, "Canonical New");
+      assert.equal(dbBooks.get("book-1").updatedAt, 200);
+      assert.equal(ls.has("folio-atelier-draft-book-1"), true);
+    } else if (scenario === "read-ok-newer-canonical") {
+      assert.equal(store.readError, null);
+      assert.equal(store.deferredDrafts, false);
+      assert.deepEqual(puts, []);
+      assert.equal(store.books[0].title, "Canonical New");
+      assert.equal(dbBooks.get("book-1").title, "Canonical New");
+      assert.equal(ls.has("folio-atelier-draft-book-1"), false);
+    } else if (scenario === "read-ok-newer-draft") {
+      assert.equal(store.readError, null);
+      assert.equal(puts.length, 1);
+      assert.equal(puts[0].title, "Draft New");
+      assert.equal(dbBooks.get("book-1").title, "Draft New");
+      assert.equal(store.books[0].title, "Draft New");
+      assert.equal(ls.has("folio-atelier-draft-book-1"), false);
+    } else if (scenario === "read-ok-empty-store") {
+      assert.equal(store.readError, null);
+      assert.equal(puts.length, 1);
+      assert.equal(puts[0].title, "Draft New");
+      assert.equal(dbBooks.get("book-1").title, "Draft New");
+      assert.equal(store.books.length, 1);
+      assert.equal(ls.has("folio-atelier-draft-book-1"), false);
+    } else if (scenario === "read-ok-corrupt-record") {
+      assert.ok(store.readError);
+      assert.equal(store.deferredDrafts, false);
+      assert.deepEqual(puts, []);
+      assert.equal(dbBooks.get("corrupt-1").version, 99);
+      assert.equal(ls.has("folio-atelier-draft-corrupt-1"), true);
+    }
+  `;
+  const cases = [
+    "read-fail-old-draft",
+    "read-ok-newer-canonical",
+    "read-ok-newer-draft",
+    "read-ok-empty-store",
+    "read-ok-corrupt-record"
+  ];
+  for (const name of cases) {
+    execFileSync(process.execPath, ["--input-type=module", "-e", harness], {
+      env: { ...process.env, FOLIO_RECOVERY_CASE: name },
+      stdio: "pipe"
+    });
   }
 });

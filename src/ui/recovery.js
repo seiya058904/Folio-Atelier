@@ -88,8 +88,9 @@ export function readingLibrary({ store, engine, openCatalog, studio, audio, relo
   function updateWarning() {
     warning.hidden = !store.hasFailedSaves && !store.readError && store.persistent;
     warning.textContent = t(store.hasFailedSaves ? "Some changes only exist in this tab. Export a copy before reloading."
-      : store.readError ? "Some books could not be read. Their original files are unchanged."
-        : "This browser is not letting the atelier save. Books made now last until the tab closes; export them to keep them.");
+      : store.deferredDrafts ? "The library could not be read. Unsaved drafts are kept until it loads again."
+        : store.readError ? "Some books could not be read. Their original files are unchanged."
+          : "This browser is not letting the atelier save. Books made now last until the tab closes; export them to keep them.");
   }
   function render() {
     const book = store.books[selected];

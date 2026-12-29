@@ -63,6 +63,19 @@ function clearDraftRecord(id) {
   try { localStorage.removeItem(DRAFT_PREFIX + id); } catch (error) { /* private mode */ }
 }
 
+function hasDraftRecords() {
+  if (storage.benchmarkShelf || typeof localStorage === "undefined") return false;
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(DRAFT_PREFIX)) return true;
+    }
+  } catch (error) {
+    return false;
+  }
+  return false;
+}
+
 function readDraftRecords() {
   if (storage.benchmarkShelf || typeof localStorage === "undefined") return [];
   const drafts = [];
@@ -217,6 +230,9 @@ export function createStore() {
     /** Why the library could not be read at start-up, if it could not. */
     readError: null,
 
+    /** Whether local drafts were kept unopened because the library read failed. */
+    deferredDrafts: false,
+
     get persistent() {
       return persistent;
     },
@@ -250,12 +266,15 @@ export function createStore() {
 
     async init() {
       let stored = [];
+      let loadFailed = false;
+      this.deferredDrafts = false;
       persistent = await storage.isPersistent();
       try {
         stored = await storage.loadBooks();
       } catch (error) {
         // Not the same as an empty library: say so rather than greet a new reader.
         this.readError = error || new Error("unreadable");
+        loadFailed = true;
         stored = [];
       }
       const corruptIds = new Set();
@@ -271,10 +290,14 @@ export function createStore() {
         }
       });
       // Recover any uncommitted draft captured before a sudden reload or crash.
+      // When the library read itself failed, keep local drafts untouched until
+      // a subsequent load can verify them against the stored records.
       // Never overwrite an unreadable database record, and commit recovered
       // drafts back into IndexedDB before clearing their local journal entry.
       const recovered = [];
-      if (persistent) {
+      if (persistent && loadFailed) {
+        this.deferredDrafts = hasDraftRecords();
+      } else if (persistent) {
         for (const draft of readDraftRecords()) {
           if (corruptIds.has(draft.id)) continue;
           let candidate = null;
