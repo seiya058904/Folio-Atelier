@@ -9,9 +9,17 @@ import * as storage from "./storage.js";
 const HISTORY_LIMIT = 80;
 const COALESCE_MS = 700;
 // A long uninterrupted typing or dragging session must not postpone every
-// write until the user stops. Keep the short trailing save for the last edit.
-const SAVE_PAUSE_MS = 450;
-const SAVE_INTERVAL_MS = 2500;
+// write until the user stops. Keep the short trailing save for the last edit,
+// and checkpoint frequently enough to keep the uncommitted window small.
+const SAVE_PAUSE_MS = 350;
+const SAVE_INTERVAL_MS = 500;
+// Synchronous uncommitted draft mirror in localStorage: only held until
+// IndexedDB confirms the latest revision, and capped in size so large books
+// never block typing frames.
+const DRAFT_PREFIX = "folio-atelier-draft-";
+const DRAFT_LIVE_MAX_CHARS = 48000;
+const DRAFT_UNLOAD_MAX_BYTES = 524288;
+const DRAFT_LIVE_INTERVAL_MS = 120;
 // The order of the books on the shelf (a list of ids). Books not in it go
 // after, oldest first.
 const ORDER_KEY = "folio-atelier-order";
@@ -25,12 +33,70 @@ function readOrder() {
   }
 }
 
+function estimateBookChars(book) {
+  let chars = (book.title?.length || 0) + (book.subtitle?.length || 0) + (book.author?.length || 0);
+  const pages = book.pages;
+  if (Array.isArray(pages)) {
+    for (let i = 0; i < pages.length; i += 1) {
+      const page = pages[i];
+      chars += (page.text?.length || 0) + (page.title?.length || 0) + (page.heading?.length || 0);
+    }
+  }
+  return chars;
+}
+
+function writeDraftRecord(book, { live = false } = {}) {
+  if (storage.benchmarkShelf || typeof localStorage === "undefined") return false;
+  if (live && estimateBookChars(book) > DRAFT_LIVE_MAX_CHARS) return false;
+  try {
+    const payload = JSON.stringify({ id: book.id, savedAt: book.updatedAt || Date.now(), book });
+    if (payload.length > DRAFT_UNLOAD_MAX_BYTES) return false;
+    localStorage.setItem(DRAFT_PREFIX + book.id, payload);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function clearDraftRecord(id) {
+  if (storage.benchmarkShelf || typeof localStorage === "undefined") return;
+  try { localStorage.removeItem(DRAFT_PREFIX + id); } catch (error) { /* private mode */ }
+}
+
+function readDraftRecords() {
+  if (storage.benchmarkShelf || typeof localStorage === "undefined") return [];
+  const drafts = [];
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(DRAFT_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(key));
+        if (parsed && typeof parsed.id === "string" && parsed.book && typeof parsed.book === "object") {
+          drafts.push({ key, ...parsed });
+        } else {
+          localStorage.removeItem(key);
+        }
+      } catch (error) {
+        try { localStorage.removeItem(key); } catch (ignore) { /* private mode */ }
+      }
+    }
+  } catch (error) {
+    return [];
+  }
+  return drafts;
+}
+
 export function createStore() {
   const listeners = new Map();
   const books = [];
   const unresolved = new Map();
   const history = new Map(); // bookId -> { undo: [], redo: [], lastKey, lastAt }
   const pending = new Map(), failed = new Set(), removing = new Set();
+  const inFlight = new Map(), resave = new Set(), draftAt = new Map();
   const writes = new Set();
   let revision = 0;
   // False when the browser gives no IndexedDB: books then live for this visit only.
@@ -56,32 +122,62 @@ export function createStore() {
   const persist = (book) => {
     const id = book.id;
     if (frozen || removing.has(id)) return;
+    // Serialize writes per volume so concurrent IndexedDB transactions never
+    // pile up or resolve out of order. A newer edit arriving mid-flight simply
+    // marks the volume for one immediate follow-up write on completion.
+    if (inFlight.has(id)) {
+      resave.add(id);
+      if (!pending.has(id)) pending.set(id, ++revision);
+      emit("saving", { book });
+      return;
+    }
     // Only the latest revision of this particular volume can set its
     // status. A successful save of a neighbour cannot clear its warning.
     const token = ++revision;
     pending.set(id, token);
+    resave.delete(id);
+    emit("saving", { book });
     const write = storage.saveBook(deepClone(book));
     writes.add(write);
+    inFlight.set(id, write);
     write.then(
       () => {
         writes.delete(write);
+        if (inFlight.get(id) === write) inFlight.delete(id);
+        if (resave.delete(id)) {
+          const latest = books.find((candidate) => candidate.id === id);
+          if (latest && !frozen && !removing.has(id)) {
+            persist(latest);
+            return;
+          }
+        }
         if (pending.get(id) !== token) return;
         pending.delete(id);
+        clearDraftRecord(id);
+        draftAt.delete(id);
         if (failed.delete(id)) emit("save-state", { id, ok: true });
         emit("saved", { book, persistent });
       },
       (error) => {
         writes.delete(write);
+        if (inFlight.get(id) === write) inFlight.delete(id);
+        if (resave.delete(id)) {
+          const latest = books.find((candidate) => candidate.id === id);
+          if (latest && !frozen && !removing.has(id)) {
+            persist(latest);
+            return;
+          }
+        }
         if (pending.get(id) !== token) return;
         pending.delete(id);
         failed.add(id);
-        emit("save-state", { id, ok: false, error });
+        emit("save-state", { id, ok: false, error: error || new Error("Save failed") });
       }
     );
   };
 
   const savers = new Map();
-  const scheduleSave = (book) => {
+  const scheduleSave = (book, { mirror = true } = {}) => {
     if (frozen || removing.has(book.id)) return;
     if (!savers.has(book.id)) {
       savers.set(book.id, debounce(() => {
@@ -90,6 +186,13 @@ export function createStore() {
       }, SAVE_PAUSE_MS, SAVE_INTERVAL_MS));
     }
     pending.set(book.id, ++revision);
+    if (mirror && persistent) {
+      const now = performance.now();
+      const last = draftAt.get(book.id) || 0;
+      if (now - last >= DRAFT_LIVE_INTERVAL_MS) {
+        if (writeDraftRecord(book, { live: true })) draftAt.set(book.id, now);
+      }
+    }
     emit("saving", { book });
     savers.get(book.id)();
   };
@@ -102,6 +205,7 @@ export function createStore() {
   const restore = (book, snapshot) => {
     Object.keys(book).forEach((property) => { delete book[property]; });
     Object.assign(book, JSON.parse(snapshot));
+    book.updatedAt = Date.now();
     scheduleSave(book);
     emit("change", { book, dirty: ["all"], restored: true });
     emit("history", { id: book.id });
@@ -125,9 +229,16 @@ export function createStore() {
     },
 
     retry() {
-      for (const id of failed) {
+      if (frozen) return;
+      for (const id of [...failed]) {
         const book = this.get(id);
-        if (book && !pending.has(id)) persist(book);
+        if (!book || removing.has(id)) continue;
+        const saver = savers.get(id);
+        if (saver && pending.has(id) && !inFlight.has(id)) {
+          saver.flush();
+        } else {
+          persist(book);
+        }
       }
     },
 
@@ -147,6 +258,7 @@ export function createStore() {
         this.readError = error || new Error("unreadable");
         stored = [];
       }
+      const corruptIds = new Set();
       stored.forEach((value) => {
         try {
           const book = value?.version > SCHEMA_VERSION ? null : normalizeBook(value);
@@ -155,14 +267,46 @@ export function createStore() {
         } catch (error) {
           // Keep the original record, its order and its images untouched.
           this.readError = error;
+          if (typeof value?.id === "string") corruptIds.add(value.id);
         }
       });
+      // Recover any uncommitted draft captured before a sudden reload or crash.
+      // Never overwrite an unreadable database record, and commit recovered
+      // drafts back into IndexedDB before clearing their local journal entry.
+      const recovered = [];
+      if (persistent) {
+        for (const draft of readDraftRecords()) {
+          if (corruptIds.has(draft.id)) continue;
+          let candidate = null;
+          try {
+            if (!(draft.book?.version > SCHEMA_VERSION)) candidate = normalizeBook(draft.book);
+          } catch (error) { /* invalid draft */ }
+          if (!candidate || candidate.id !== draft.id) {
+            clearDraftRecord(draft.id);
+            continue;
+          }
+          const existingIndex = books.findIndex((item) => item.id === draft.id);
+          const existing = existingIndex >= 0 ? books[existingIndex] : null;
+          const draftTime = Number(draft.savedAt) || candidate.updatedAt || 0;
+          const existingTime = existing ? (existing.updatedAt || existing.createdAt || 0) : -1;
+          if (!existing) {
+            books.push(candidate);
+            recovered.push(candidate);
+          } else if (draftTime >= existingTime && JSON.stringify(candidate) !== JSON.stringify(existing)) {
+            books[existingIndex] = candidate;
+            recovered.push(candidate);
+          } else {
+            clearDraftRecord(draft.id);
+          }
+        }
+      }
       const rank = new Map(readOrder().map((id, index) => [id, index]));
       if (this.readError) {
         const known = new Set(books.map((book) => book.id));
         for (const [id, index] of rank) if (!known.has(id)) unresolved.set(index, id);
       }
       books.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || (a.createdAt || 0) - (b.createdAt || 0));
+      recovered.forEach((book) => persist(book));
       return books;
     },
 
@@ -199,6 +343,11 @@ export function createStore() {
       if (frozen || removing.has(id) || !this.get(id)) return null;
       removing.add(id);
       savers.get(id)?.cancel();
+      resave.delete(id);
+      clearDraftRecord(id);
+      draftAt.delete(id);
+      // Wait for any in-flight put of this volume so it cannot land after delete.
+      if (inFlight.has(id)) await inFlight.get(id).catch(() => {});
       try {
         await storage.deleteBook(id);
       } catch (error) {
@@ -301,13 +450,21 @@ export function createStore() {
       return true;
     },
 
-    flush() {
-      if (!frozen) savers.forEach((saver) => saver.flush());
+    flush({ syncDraft = false } = {}) {
+      if (frozen) return;
+      if (syncDraft && persistent) {
+        for (const id of new Set([...pending.keys(), ...failed])) {
+          if (removing.has(id)) continue;
+          const book = this.get(id);
+          if (book) writeDraftRecord(book, { live: false });
+        }
+      }
+      savers.forEach((saver) => saver.flush());
     },
 
     async readyToYield() {
       this.flush();
-      await Promise.allSettled([...writes]);
+      while (writes.size) await Promise.allSettled([...writes]);
       return !frozen && (persistent || !books.length) && !removing.size
         && !writes.size && !pending.size && !failed.size;
     },
@@ -315,6 +472,7 @@ export function createStore() {
     /** Stop writing: another tab now owns the library. Pending saves are dropped. */
     freeze() {
       frozen = true;
+      resave.clear();
       savers.forEach((saver) => saver.cancel());
     }
   };

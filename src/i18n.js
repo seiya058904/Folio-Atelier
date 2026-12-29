@@ -73,6 +73,7 @@ const ZH = {
   "Saved in bookmarks and notes": "已存入书签与笔记",
   "Edit note": "编辑笔记",
   "Delete note?": "删除笔记？",
+  "Deleted note": "已删除笔记",
   "The passage and note will be removed from this device.": "这段摘录和笔记将从本机删除。",
   "Discard this edit?": "放弃本次编辑？",
   "Changes to this note will be lost.": "本次笔记修改将不会保留。",

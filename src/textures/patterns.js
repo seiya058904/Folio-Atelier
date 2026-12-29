@@ -703,7 +703,12 @@ export function patternMask(key, pixelWidth, pixelHeight, logical, { scale = 1, 
   canvas.maskId = id;
   canvas.remake = (width, height) => patternMask(key, width, height, logical, { scale, unit, lineWidth, seed, face, drift });
   cache.set(id, canvas);
-  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
+  if (cache.size > CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    const evicted = cache.get(oldest);
+    if (evicted) evicted.width = evicted.height = 1;
+    cache.delete(oldest);
+  }
   return canvas;
 }
 
@@ -732,7 +737,12 @@ function tinted(mask, color) {
   tint.fillRect(0, 0, mask.width, mask.height);
   if (mask.maskId) {
     tints.set(id, canvas);
-    if (tints.size > TINT_LIMIT) tints.delete(tints.keys().next().value);
+    if (tints.size > TINT_LIMIT) {
+      const oldest = tints.keys().next().value;
+      const evicted = tints.get(oldest);
+      if (evicted) evicted.width = evicted.height = 1;
+      tints.delete(oldest);
+    }
   }
   return canvas;
 }

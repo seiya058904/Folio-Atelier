@@ -696,7 +696,12 @@ export const BAKED_EDGES = new Set(["sprinkled", "ombre", "marbled", "paste", "g
 export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
   const baked = BAKED_EDGES.has(variant);
   const key = baked ? `${variant}-${color}` : "plain";
-  if (pageEdgeCache.has(key)) return pageEdgeCache.get(key);
+  if (pageEdgeCache.has(key)) {
+    const cached = pageEdgeCache.get(key);
+    pageEdgeCache.delete(key);
+    pageEdgeCache.set(key, cached);
+    return cached;
+  }
 
   const make = (width, height, suffix) => {
     const canvas = makeCanvas(width, height);
@@ -1035,13 +1040,18 @@ export function getPageEdgeTextures(variant = "plain", color = "#c6532f") {
     ? { fore: make(256, 1024, "fore"), headTail: make(1024, 192, "head-tail") }
     : { fore: make(512, 2048, "fore"), headTail: make(2048, 384, "head-tail") };
   pageEdgeCache.set(key, textures);
-  // Dragging the colour picker makes many variants; keep only the recent ones.
-  if (pageEdgeCache.size > 9) {
+  // Dragging the colour picker makes many variants; keep enough headroom for
+  // resident shelf volumes plus recent picker edits, evicting least-recently-used.
+  if (pageEdgeCache.size > 24) {
     const oldest = [...pageEdgeCache.keys()].find((candidate) => candidate !== "plain");
     const stale = pageEdgeCache.get(oldest);
-    stale.fore.dispose();
-    stale.headTail.dispose();
-    pageEdgeCache.delete(oldest);
+    if (stale) {
+      if (stale.fore?.image && "width" in stale.fore.image) stale.fore.image.width = stale.fore.image.height = 1;
+      if (stale.headTail?.image && "width" in stale.headTail.image) stale.headTail.image.width = stale.headTail.image.height = 1;
+      stale.fore?.dispose();
+      stale.headTail?.dispose();
+      pageEdgeCache.delete(oldest);
+    }
   }
   return textures;
 }
@@ -1085,7 +1095,12 @@ export function getHeadbandBumpTexture() {
 
 export function getHeadbandTexture(first, second) {
   const key = `${first}-${second}`;
-  if (headbandCache.has(key)) return headbandCache.get(key);
+  if (headbandCache.has(key)) {
+    const cached = headbandCache.get(key);
+    headbandCache.delete(key);
+    headbandCache.set(key, cached);
+    return cached;
+  }
   const w = 32;
   const h = 128;
   const canvas = makeCanvas(w, h);
@@ -1117,10 +1132,14 @@ export function getHeadbandTexture(first, second) {
   texture.wrapT = THREE.RepeatWrapping;
   texture.repeat.set(1, 3.5);
   headbandCache.set(key, texture);
-  if (headbandCache.size > 12) {
+  if (headbandCache.size > 48) {
     const oldest = headbandCache.keys().next().value;
-    headbandCache.get(oldest).dispose();
-    headbandCache.delete(oldest);
+    const stale = headbandCache.get(oldest);
+    if (stale) {
+      if (stale.image && "width" in stale.image) stale.image.width = stale.image.height = 1;
+      stale.dispose();
+      headbandCache.delete(oldest);
+    }
   }
   return texture;
 }

@@ -152,8 +152,12 @@ export function createPaintTexture(width, height, { opaque = false, premultiply 
         [current, spare] = [spare, current];
         return true;
       }
-      if (spare) release(spare);
-      spare = current;
+      if (current.canvas.width <= 1 && current.canvas.height <= 1) {
+        release(current);
+      } else {
+        if (spare) release(spare);
+        spare = current;
+      }
       current = make(w, h);
       return true;
     },

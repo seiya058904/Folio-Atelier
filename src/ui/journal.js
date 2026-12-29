@@ -218,8 +218,12 @@ export function createJournal({ book, engine, trail, save, jump, openClip, feedb
       if (!await confirmDialog({ title: t("Delete note?"), text: t("The passage and note will be removed from this device."), accept: t("Delete") })) return;
       const ok = save({ clips: trail().clips.filter((item) => item !== clip) });
       pad.close();
-      drawShelf();
-      if (!ok) message.textContent = t("Reading changes are only kept for this visit.");
+      if (index.open) {
+        drawShelf();
+        if (!ok) message.textContent = t("Reading changes are only kept for this visit.");
+      } else {
+        feedback(ok ? t("Deleted note") : t("Reading changes are only kept for this visit."));
+      }
     };
     pad.oncancel = (event) => { event.preventDefault(); cancel(); };
     pad.replaceChildren(heading, quote || "", note,

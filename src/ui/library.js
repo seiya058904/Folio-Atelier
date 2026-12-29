@@ -838,9 +838,12 @@ export function createLibraryUi({ store, engine, audio, openCatalog }) {
   buildPresetGrid();
   wirePresetGrid();
   wireThemeKeys(presetThemes);
-  setTimeout(() => { if (!thumbsQueued) queuePresetThumbs(); }, 2500);
+  // Only pre-paint the 29 new-book thumbnails on an empty shelf; populated
+  // libraries paint them on demand when the reader opens the New Book dialog.
+  setTimeout(() => { if (!thumbsQueued && !store.books.length) queuePresetThumbs(); }, 2500);
   dialog.addEventListener("close", () => {
     clearTimeout(thumbTimer);
+    clearTimeout(thumbsRetry);
     manuscript = null;
     nameInput.value = "";
     if (dialog.returnValue === "create") sheetSeed = createBook().seed;
@@ -911,7 +914,7 @@ export function createLibraryUi({ store, engine, audio, openCatalog }) {
       renderNotices();
       if (!roomPanel.hidden) renderRoomPanel();
       buildPresetGrid();
-      queuePresetThumbs();
+      if (!store.books.length || dialog.open) queuePresetThumbs();
       choosePreset(chosenPreset);
       refresh();
     },

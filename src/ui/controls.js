@@ -304,6 +304,7 @@ export function select({ label, value, options, onChange, preview = null, face =
   function open() {
     if (list) return;
     openSelect?.close();
+    openPicker?.close();
     items = options.map((option, index) => h("div", {
       id: `${id}-option-${index}`,
       class: "select__option",
@@ -443,6 +444,7 @@ document.addEventListener("pointerup", (event) => {
   const dragged = Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6 || performance.now() - press.at > 320;
   if (item && dragged) press.finish(item);
 });
+document.addEventListener("pointercancel", () => { activeSelectPress = null; });
 
 // A scroll of the anchor, a resize or an outside press closes the list.
 document.addEventListener("pointerdown", (event) => {
@@ -694,6 +696,12 @@ function hsvToHex({ h: hue, s, v }) {
 
 let openPicker = null;
 
+/** Dismiss any open floating select list or colour picker popover. */
+export function closePopovers() {
+  openPicker?.close();
+  openSelect?.close();
+}
+
 /**
  * Open the colour picker under `anchor`, starting from `value`. `onInput`
  * receives every colour as it is chosen (a drag streams them, like a slider).
@@ -834,7 +842,15 @@ export function openColourPicker(anchor, value, onInput) {
   function close({ restore = false } = {}) {
     if (openPicker?.panel !== panel) return;
     openPicker = null;
-    cancelAnimationFrame(frame);
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const next = hsvToHex(hsv);
+      if (next !== sent) {
+        sent = next;
+        onInput(next);
+      }
+    }
     anchor.setAttribute("aria-expanded", "false");
     panel.classList.remove("is-open");
     if (restore) anchor.focus({ preventScroll: true });

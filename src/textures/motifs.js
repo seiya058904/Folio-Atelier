@@ -26,6 +26,13 @@ export async function preparePlates() {
   }));
 }
 
+const PLATE_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+const PLATE_LUT = new Uint32Array(256);
+for (let v = 0; v < 256; v += 1) {
+  const a = Math.min(255, Math.max(0, Math.round((v - 12) * 1.1)));
+  PLATE_LUT[v] = 0x00ffffff | (a << 24);
+}
+
 function printPlate(ctx, key, { cx, cy, size, color, alpha }) {
   let mask = plates.get(key);
   if (!mask) {
@@ -40,9 +47,14 @@ function printPlate(ctx, key, { cx, cy, size, color, alpha }) {
     proof.drawImage(mask, 0, 0);
     const pixels = proof.getImageData(0, 0, sheet.width, sheet.height);
     const { data } = pixels;
-    for (let i = 0; i < data.length; i += 4) {
-      data[i + 3] = (data[i] - 12) * 1.1;
-      data[i] = data[i + 1] = data[i + 2] = 255;
+    if (PLATE_LITTLE_ENDIAN) {
+      const words = new Uint32Array(data.buffer);
+      for (let p = 0; p < words.length; p += 1) words[p] = PLATE_LUT[words[p] & 255];
+    } else {
+      for (let i = 0; i < data.length; i += 4) {
+        data[i + 3] = (data[i] - 12) * 1.1;
+        data[i] = data[i + 1] = data[i + 2] = 255;
+      }
     }
     proof.putImageData(pixels, 0, 0);
     mask = sheet;

@@ -65,7 +65,12 @@ export function jackets(root) {
       }
       cache.delete(book.id);
       cache.set(book.id, entry);
-      if (cache.size > 36) cache.delete(cache.keys().next().value);
+      if (cache.size > 36) {
+        const oldest = cache.keys().next().value;
+        const evicted = cache.get(oldest);
+        if (evicted?.canvas) evicted.canvas.width = evicted.canvas.height = 1;
+        cache.delete(oldest);
+      }
       if (slot.firstChild !== entry.canvas) slot.replaceChildren(entry.canvas);
       if (performance.now() >= budget) break;
     }

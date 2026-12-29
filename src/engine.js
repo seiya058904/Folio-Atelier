@@ -906,6 +906,9 @@ function scheduleWarmup() {
   warmHandle = whenIdle(warmStep, 2400);
 }
 
+let deferredKinds = [];
+let deferredStocks = [];
+
 function warmStep(deadline) {
   warmHandle = 0;
   // Only on the shelf: in the studio every quiet moment belongs to the open
@@ -963,11 +966,25 @@ function warmStep(deadline) {
       return;
     }
   }
-  if (!roomy && near.some(([, rig]) => !rig.painted)) scheduleWarmup();
+  // Prepare any remaining coverings and paper stocks owned by large libraries
+  // one item per idle turn once the visible window is painted and arrival is done.
+  const arriving = experience.classList.contains("is-arriving");
+  if (still && roomy && !arriving) {
+    if (deferredKinds.length) {
+      getMaterialMaps(deferredKinds.pop());
+      scheduleWarmup();
+      return;
+    }
+    if (deferredStocks.length) {
+      getPaperFaceTexture(deferredStocks.pop());
+      scheduleWarmup();
+      return;
+    }
+  }
+  if (!roomy && (near.some(([, rig]) => !rig.painted) || (!arriving && (deferredKinds.length || deferredStocks.length)))) scheduleWarmup();
 }
 
-/** Compile an object's programs in parallel, for the target the scene draws into. */
-function compileQuietly(object) {
+function unreadyMaterials(object) {
   const previous = renderer.getRenderTarget();
   renderer.setRenderTarget(composer ? composer.readBuffer : null);
   let materials;
@@ -976,7 +993,20 @@ function compileQuietly(object) {
   } finally {
     renderer.setRenderTarget(previous);
   }
-  if (!renderer.extensions.has("KHR_parallel_shader_compile")) return Promise.resolve();
+  if (!renderer.extensions.has("KHR_parallel_shader_compile")) return null;
+  for (const material of materials) {
+    // r165 compiles a transparent double-sided mesh twice. Its last
+    // program may be ready while the reverse side is still linking.
+    const { programs } = renderer.properties.get(material);
+    if (!programs || [...programs.values()].every((program) => program.isReady())) materials.delete(material);
+  }
+  return materials.size ? materials : null;
+}
+
+/** Compile an object's programs in parallel, for the target the scene draws into. */
+function compileQuietly(object) {
+  const materials = unreadyMaterials(object);
+  if (!materials) return Promise.resolve();
   // Three r165's compileAsync assumes every material stays alive while it
   // polls. Closing the tab or disposing a variant can remove its program.
   return new Promise((resolve) => {
@@ -986,15 +1016,13 @@ function compileQuietly(object) {
         return;
       }
       for (const material of materials) {
-        // r165 compiles a transparent double-sided mesh twice. Its last
-        // program may be ready while the reverse side is still linking.
         const { programs } = renderer.properties.get(material);
         if (!programs || [...programs.values()].every((program) => program.isReady())) materials.delete(material);
       }
-      if (materials.size) setTimeout(check, 10);
+      if (materials.size) setTimeout(check, 4);
       else resolve();
     };
-    check();
+    setTimeout(check, 4);
   });
 }
 
@@ -1006,9 +1034,38 @@ function compileVisibleScene() {
   return compileQuietly(visible);
 }
 
+/** Compile only newly mounted visible shelf rigs; returns null when all programs are already linked. */
+function compileRigsQuietly(rigs) {
+  const pending = new THREE.Group();
+  rigs.forEach((rig) => {
+    rig.root.traverseVisible((object) => {
+      if (object.material && object.layers.test(camera.layers)) pending.add(object.clone(false));
+    });
+  });
+  if (!pending.children.length) return null;
+  const materials = unreadyMaterials(pending);
+  if (!materials) return null;
+  return new Promise((resolve) => {
+    const check = () => {
+      if (graphicsUnavailable) {
+        resolve();
+        return;
+      }
+      for (const material of materials) {
+        const { programs } = renderer.properties.get(material);
+        if (!programs || [...programs.values()].every((program) => program.isReady())) materials.delete(material);
+      }
+      if (materials.size) setTimeout(check, 4);
+      else resolve();
+    };
+    setTimeout(check, 4);
+  });
+}
+
 // WebGL programs distinguish a solid board from one in the middle of a
-// fade. Warm only the coat/sheen combinations in this library. Start the
-// links together, without making the first visible frame wait for them.
+// fade. Warm the coat/sheen and hardware combinations in this library in one
+// parallel KHR_parallel_shader_compile batch so ANGLE links them concurrently
+// behind the curtain well before the first distant jump.
 const warmLooks = new Set();
 function prepareShelfLooks(rig, library) {
   if (!rig || !renderer || !renderer.extensions.has("KHR_parallel_shader_compile")) return;
@@ -1022,20 +1079,21 @@ function prepareShelfLooks(rig, library) {
   }
   if (!needed.length) return;
   const group = rig.shaderVariants(needed, library.length > SHELF_CACHE_SIZE ? library : null);
+  const stands = [...group.children];
   compileQuietly(group).then(() => {
-    group.children.forEach((stand) => keepCompiledMaterial(stand.material));
+    stands.forEach((stand) => keepCompiledMaterial(stand.material));
     if (library.length <= SHELF_CACHE_SIZE || graphicsUnavailable) return;
-    // r165 defers shader diagnostics and uniform lookup until the first
-    // draw, even after parallel linking. Resolve one linked program per
-    // idle turn while the library is still. Never hold up a new selection.
+    // r165 defers uniform/attribute reflection until first draw. Resolve one
+    // linked program per idle turn while the shelf is still so distant jumps
+    // never stall on first-use uniform lookup.
     const linked = [...compiledPrograms];
     const reflect = () => {
       if (suspended || graphicsUnavailable || mode !== "hero" || shelfJump || position !== targetPosition) return;
       const program = linked.pop();
       if (program?.program && program.isReady()) program.getUniforms();
-      if (linked.length) whenIdle(reflect);
+      if (linked.length) whenIdle(reflect, 800);
     };
-    whenIdle(reflect);
+    whenIdle(reflect, 800);
   });
 }
 
@@ -1178,6 +1236,23 @@ function mountShelfRig(book, index) {
   bookRigs[index] = rig;
   shelfStage.add(rig.root);
   snapRigToShelfSlot(rig, index);
+  if (sceneReady && books.length > SHELF_CACHE_SIZE && rig.root.visible) {
+    const job = compileRigsQuietly([rig]);
+    if (job) {
+      rig.compiling = job;
+      rig.root.visible = rig.hit.visible = false;
+      job.then(() => {
+        if (rig.compiling === job) rig.compiling = null;
+        rig.compiled = true;
+        if (bookRigs.includes(rig)) {
+          scheduleWarmup();
+          requestFrame();
+        }
+      });
+    } else {
+      rig.compiled = true;
+    }
+  }
   return rig;
 }
 
@@ -1527,21 +1602,28 @@ function selectIndex(index, origin) {
       if (books[slot] && !bookRigs[slot]?.painted) prefetchBoardGrain(books[slot], quality.shelf, true);
     }
     syncShelfRigs(true, targetPosition);
-    const job = compileVisibleScene();
-    shelfJump = job;
-    // A second jump can unmount these volumes before linking finishes.
-    bookRigs.forEach((rig) => {
-      if (!rig.root.visible) return;
-      const done = rig.compiling ? Promise.all([rig.compiling, job]) : job;
-      rig.compiling = done;
-      done.then(() => { if (rig.compiling === done) rig.compiling = null; });
-    });
-    job.then(() => {
-      if (shelfJump !== job) return;
+    const uncompiled = bookRigs.filter((rig) => rig && rig.root.visible && !rig.compiled);
+    const job = uncompiled.length ? compileRigsQuietly(uncompiled) : null;
+    if (job) {
+      shelfJump = job;
+      uncompiled.forEach((rig) => {
+        const done = rig.compiling ? Promise.all([rig.compiling, job]) : job;
+        rig.compiling = done;
+        done.then(() => {
+          if (rig.compiling === done) rig.compiling = null;
+          rig.compiled = true;
+        });
+      });
+      job.then(() => {
+        if (shelfJump !== job) return;
+        shelfJump = null;
+        scheduleWarmup();
+        requestFrame();
+      });
+    } else {
       shelfJump = null;
-      scheduleWarmup();
-      requestFrame();
-    });
+      uncompiled.forEach((rig) => { rig.compiled = true; });
+    }
   }
   focusReturnTarget = origin || null;
   updateSelection(targetPosition, true);
@@ -1585,7 +1667,10 @@ function shelfSlot(index, source = index) {
 function beginArrival() {
   if (reducedMotion) return;
   experience.classList.add("is-arriving");
-  setTimeout(() => experience.classList.remove("is-arriving"), 2400);
+  setTimeout(() => {
+    experience.classList.remove("is-arriving");
+    if (deferredKinds.length || deferredStocks.length) scheduleWarmup();
+  }, 2400);
   bookRigs.forEach((rig, index) => {
     if (rig.root.parent !== shelfStage) return;
     const distance = Math.abs(index - targetPosition);
@@ -1646,6 +1731,7 @@ function snapRigToShelfSlot(rig, index) {
   rig.contactShadow.visible = true;
   rig.contactShadow.material.opacity = slot.opacity * 0.68;
   rig.hit.visible = slot.opacity > 0.12;
+  if (rig.compiling) rig.root.visible = rig.hit.visible = false;
   rig.lastOffset = slot.offset;
 }
 
@@ -1731,11 +1817,13 @@ function updateShelfLayout(delta) {
   // working outwards. Never pay for two new bindings in a single frame.
   if (sweeping && paintBudget) {
     const centre = bookRigs[Math.round(position)];
-    const priority = centre && !centre.painted ? centre : bookRigs[selectedIndex];
+    const priority = centre && !centre.painted && !centre.compiling ? centre
+      : bookRigs[selectedIndex] && !bookRigs[selectedIndex].compiling ? bookRigs[selectedIndex] : null;
     if (priority && !priority.painted && !(priority.arrival > 0)
       && (priority === centre || Math.abs(selectedIndex - position) <= 2.5)) {
       paintRig(priority);
       paintBudget = 0;
+      if (fillingShelf || Math.abs(position - targetPosition) > .5) shelfUploadPending = true;
     }
   }
   lazyPaintPending = fillingShelf;
@@ -1794,6 +1882,11 @@ function updateShelfLayout(delta) {
     rig.hit.scale.z = lerp(Math.max(4 * rig.base.depth, 1), slot.thickness * 2 + 0.018, spineMix);
     rig.hit.position.z = 0.12 * (1 - spineMix);
     if (!rig.root.visible) return;
+    if (rig.compiling) {
+      lazyPaintPending = true;
+      rig.root.visible = rig.hit.visible = false;
+      return;
+    }
     rig.setShelfRest(dragged ? 1 - shelfDrag.lift : 1);
     if (rig.hasBand && rig.updateBand(delta, { tug: hoveredIndex === index && !rig.inCase && !reducedMotion })) motion = true;
     if (!rig.painted) {
@@ -3122,7 +3215,6 @@ let slowGapStreak = 0;
 
 function frame(time) {
   rafId = 0;
-  if (shelfJump) return;
   const frameStarted = performance.now();
   // After sleep the browser may deliver a timestamp from the beginning
   // of the frame, before the input that woke us. Never integrate backwards.
@@ -4154,6 +4246,10 @@ async function initialize(options) {
   }
 
   bindRenderer(renderer);
+  // Skip synchronous getShaderInfoLog / getProgramInfoLog IPC round-trips on
+  // first draw (ANGLE D3D11 stalls ~100ms+ on boot); KHR_parallel_shader_compile
+  // isReady() polling remains active.
+  renderer.debug.checkShaderErrors = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = TONE_MAPPING;
   renderer.toneMappingExposure = TONE_EXPOSURE;
@@ -4208,11 +4304,14 @@ async function initialize(options) {
   placeBookends();
   selectedIndex = -2;
   updateSelection(targetPosition, false);
-  bookRigs.forEach((rig) => {
-    // Only the books in view are painted now; the rest wait their turn.
-    if (rig.opacity > 0.004) paintRig(rig);
-  });
-  resize();
+  const initialVisible = bookRigs.filter((rig) => rig && rig.opacity > 0.004);
+  // Let the grain worker prepare visible shelf boards in parallel with shader linking.
+  initialVisible.forEach((rig) => prefetchBoardGrain(rig.data, quality.shelf, true));
+  viewWidth = window.innerWidth;
+  viewHeight = window.innerHeight;
+  basePixelRatio = Math.min(window.devicePixelRatio || 1, viewWidth < 820 ? 1.5 : quality.pixelRatio);
+  renderer.setPixelRatio(basePixelRatio * renderScale);
+  renderer.setSize(viewWidth, viewHeight, false);
 
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerleave", onPointerLeave);
@@ -4263,11 +4362,11 @@ async function initialize(options) {
   if (quality.post) {
     try {
       buildComposer();
-      resize();
     } catch (error) {
       disposeComposer();
     }
   }
+  resize();
   perf.setInfo(() => ({
     tier: quality.name,
     post: Boolean(occlusionPass),
@@ -4279,49 +4378,50 @@ async function initialize(options) {
     geometries: renderer.info.memory.geometries,
     programs: renderer.info.programs?.length || 0
   }));
-  // Let ANGLE link the visible materials in parallel before the first draw.
-  // Shader diagnostics and the first shadow/post pass still happen normally.
+  // Let ANGLE link the visible materials in parallel with cover fonts before
+  // painting visible boards once with their real faces.
   if (woodTextureImage.complete && woodTextureImage.naturalWidth) {
     woodTextureReady = true;
     applyWoodTexture();
   }
+  const coverRuns = initialVisible.flatMap((rig) => coverFontRuns(rig.data));
+  if (standIn) coverRuns.push(...coverFontRuns(standIn.data));
+  const fontsReady = Promise.race([
+    ensureFonts(coverRuns),
+    new Promise((resolve) => setTimeout(resolve, 680))
+  ]);
   const linking = compileVisibleScene();
-  // The CPU would otherwise be idle while ANGLE links the first room.
-  // Prepare only coverings and stocks actually owned, one per idle turn, without
-  // building distant books or uploading their maps. Stop when linking ends.
+  let linkingDone = false;
   if (books.length > SHELF_CACHE_SIZE) {
-    const kinds = [...new Set(books.map((book) => book.material.kind))];
-    const stocks = [...new Set(books.map((book) => book.interior.paper))];
+    deferredKinds = [...new Set(books.map((book) => book.material.kind))];
+    deferredStocks = [...new Set(books.map((book) => book.interior.paper))];
+    // The CPU would otherwise sit idle while ANGLE links the visible room.
+    // Prepare owned coverings and paper stocks one item per idle turn, and
+    // stop immediately when linking finishes so boot never waits on them.
     const prepare = () => {
-      if (sceneReady || suspended || graphicsUnavailable) return;
-      if (kinds.length) getMaterialMaps(kinds.pop());
-      else getPaperFaceTexture(stocks.pop());
-      if (kinds.length || stocks.length) whenIdle(prepare);
+      if (linkingDone || suspended || graphicsUnavailable) return;
+      if (deferredKinds.length) getMaterialMaps(deferredKinds.pop());
+      else if (deferredStocks.length) getPaperFaceTexture(deferredStocks.pop());
+      if (deferredKinds.length || deferredStocks.length) whenIdle(prepare);
     };
     whenIdle(prepare);
   }
   await linking;
+  linkingDone = true;
   if (graphicsUnavailable) return false;
-  sceneReady = true;
+  // Warm the composer, AO and shadow passes behind the opaque loading veil
+  // while cover fonts finish downloading in parallel.
   renderFrame();
-  whenIdle(() => {
-    if (graphicsUnavailable) return;
-    compileQuietly(desk.group);
-    desk.prepare();
-  }, 3200);
-  if (standIn) prepareShelfLooks(standIn, [standIn.data]);
-  else prepareShelfLooks(bookRigs[selectedIndex], books);
-  // Keep the loading mark up until the covers in view have their real type
-  // (briefly: a slow font must not hold the room back), then fade it away.
-  const coverRuns = bookRigs.filter((rig) => rig.painted).flatMap((rig) => coverFontRuns(rig.data));
-  if (standIn) coverRuns.push(...coverFontRuns(standIn.data));
-  Promise.race([
-    ensureFonts(coverRuns),
-    new Promise((resolve) => setTimeout(resolve, 680))
-  ]).then(() => {
+  fontsReady.then(() => {
     if (graphicsUnavailable) return;
     standIn?.repaint();
-    bookRigs.forEach((rig) => { if (rig.painted) rig.repaint(); });
+    initialVisible.forEach((rig) => {
+      if (bookRigs.includes(rig)) {
+        paintRig(rig);
+        rig.compiled = true;
+      }
+    });
+    sceneReady = true;
     shadowHold = 3;
     if (!suspended) renderFrame();
     experience.classList.add("webgl-ready");
@@ -4329,6 +4429,19 @@ async function initialize(options) {
     loading.style.setProperty("--progress", "1");
     loading.classList.add("is-done");
     scheduleWarmup();
+    // Submit shelf look variants on the next macrotask so parallel shader
+    // linking never contends with the boot paint/upload, yet finishes before
+    // the loading veil completes its fade.
+    setTimeout(() => {
+      if (graphicsUnavailable || suspended) return;
+      if (standIn) prepareShelfLooks(standIn, [standIn.data]);
+      else prepareShelfLooks(bookRigs[selectedIndex], books);
+    }, 0);
+    whenIdle(() => {
+      if (graphicsUnavailable) return;
+      compileQuietly(desk.group);
+      desk.prepare();
+    }, 3200);
     // After the room has come in, so the arrival never waits on it.
     if (!bookRigs.length) setTimeout(() => whenIdle(prewarmFirstBook, 4000), 2600);
     // The night lamp's materials, so choosing the night light does not stall.

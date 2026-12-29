@@ -59,6 +59,7 @@ import { hasAccent } from "../textures/engravings.js";
 import { PAPER_STOCKS, paintMaterialBase } from "../textures/surface.js";
 import { deepClone, uid } from "../util.js";
 import {
+  closePopovers,
   colorField,
   group,
   row,
@@ -278,6 +279,7 @@ export function createStudioUi({ store, engine, audio }) {
   }, { passive: false });
 
   function setTab(next, { focusView = true } = {}) {
+    closePopovers();
     if (currentPane && next !== tab) currentPane.scroll = body.scrollTop;
     if (next !== "pages") pendingPage = null;
     setShareMenu(false);
@@ -1333,6 +1335,7 @@ export function createStudioUi({ store, engine, audio }) {
   }
 
   function shareFolio() {
+    store.flush();
     const current = book();
     if (current) exportFolio([current]);
   }
@@ -2507,6 +2510,7 @@ export function createStudioUi({ store, engine, audio }) {
   }
 
   function hide() {
+    closePopovers();
     editorPending = false;
     pendingPage = null;
     setShareMenu(false);
@@ -3175,7 +3179,7 @@ export function createStudioUi({ store, engine, audio }) {
   });
   onFontsLoaded(refreshThumbsSoon);
   store.on("saving", ({ book: saving }) => {
-    if (saving.id !== bookId || saveStatus.dataset.state === "saving") return;
+    if (!store.persistent || saving.id !== bookId || saveStatus.dataset.state === "saving") return;
     saveStatus.textContent = t("Saving…");
     saveStatus.dataset.state = "saving";
   });

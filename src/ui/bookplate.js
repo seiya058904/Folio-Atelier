@@ -38,6 +38,7 @@ function enlarge(book, engine) {
     onclose: () => {
       if (engine?.readingMode) engine.setInsert();
       unsubscribe();
+      canvas.width = canvas.height = 1;
       dialog.remove();
     }
   }, canvas, h("div", { class: "insert-actions" }, done, save));

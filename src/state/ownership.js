@@ -32,6 +32,9 @@ export function libraryLock({ onLost, mayRelease }) {
     if (!release || !data?.request) return;
     const ready = await mayRelease();
     if (!release) return;
+    // If the requesting tab already timed out while we waited on slow storage,
+    // keep ownership here instead of freezing both tabs.
+    if (data.expires && Date.now() > data.expires) return;
     if (ready) {
       onLost();
       release();
@@ -45,6 +48,7 @@ export function libraryLock({ onLost, mayRelease }) {
     if (await acquire()) return true;
     if (!channel) return false;
     const request = uid("switch");
+    const expires = Date.now() + 2200;
     await new Promise((resolve) => {
       const finish = () => {
         channel.removeEventListener("message", listen);
@@ -54,7 +58,7 @@ export function libraryLock({ onLost, mayRelease }) {
       const listen = ({ data }) => { if (data?.reply === request) finish(); };
       const timer = setTimeout(finish, 2400);
       channel.addEventListener("message", listen);
-      channel.postMessage({ request });
+      channel.postMessage({ request, expires });
     });
     return acquire();
   }

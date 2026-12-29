@@ -239,9 +239,10 @@ async function start() {
     });
   }
 
-  window.addEventListener("pagehide", () => store.flush());
+  window.addEventListener("beforeunload", () => store.flush({ syncDraft: true }));
+  window.addEventListener("pagehide", () => store.flush({ syncDraft: true }));
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) store.flush();
+    if (document.hidden) store.flush({ syncDraft: true });
   });
 }
 

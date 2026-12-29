@@ -65,11 +65,16 @@ async function run(storeName, mode, operation) {
     const transaction = db.transaction(storeName, mode);
     const store = transaction.objectStore(storeName);
     let result;
-    const request = operation(store, null);
-    if (request) request.onsuccess = () => { result = request.result; };
     transaction.oncomplete = () => resolve(result);
-    transaction.onerror = () => reject(transaction.error);
-    transaction.onabort = () => reject(transaction.error);
+    transaction.onerror = () => reject(transaction.error || new Error("Storage transaction failed"));
+    transaction.onabort = () => reject(transaction.error || new Error("Storage transaction aborted"));
+    try {
+      const request = operation(store, null);
+      if (request) request.onsuccess = () => { result = request.result; };
+    } catch (error) {
+      try { transaction.abort(); } catch (abortError) { /* already inactive */ }
+      reject(error);
+    }
   });
 }
 
@@ -118,13 +123,14 @@ export async function appendLibrary(books, pictures) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction([BOOKS, IMAGES], "readwrite");
     tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error("Import failed"));
     tx.onabort = () => reject(tx.error || new Error("Import interrupted"));
     try {
       const volumes = tx.objectStore(BOOKS), images = tx.objectStore(IMAGES);
       for (const record of records) images.add(record);
       for (const book of books) volumes.add(book);
     } catch (error) {
-      tx.abort();
+      try { tx.abort(); } catch (abortError) { /* already inactive */ }
       reject(error);
     }
   });

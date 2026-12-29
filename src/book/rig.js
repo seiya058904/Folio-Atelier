@@ -1122,15 +1122,15 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
   // Linear, coverage-weighted masks. Red = total area, green = primary
   // area, including at antialiased edges and in lower mips. The red
   // channel doubles as a continuous height field for the metal.
-  const die = (face) => createPaintTexture(...sized(face), { color: false, premultiply: true });
+  const die = (face, init = true) => createPaintTexture(...(init ? sized(face) : [1, 1]), { color: false, premultiply: true });
   const targets = {
     front: createPaintTexture(...sized("front"), { opaque: true }),
     frontFoil: die("front"),
     spine: createPaintTexture(...sized("spine"), { opaque: true }),
     spineFoil: die("spine"),
-    back: createPaintTexture(...sized("back"), { opaque: true }),
-    backFoil: die("back"),
-    endpaper: createPaintTexture(384, 576, { opaque: true })
+    back: createPaintTexture(...(lazy ? [1, 1] : sized("back")), { opaque: true }),
+    backFoil: die("back", !lazy),
+    endpaper: createPaintTexture(...(lazy ? [1, 1] : [384, 576]), { opaque: true })
   };
   const stampDepth = () => clamp(rig.data.stamp?.depth ?? 0.5, 0, 1);
   const stampSign = () => (rig.data.stamp?.relief === "deboss" ? -1 : 1);
@@ -1320,8 +1320,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   /* ----- sculpted molten wax seal (512px high-resolution crest or initial) ----- */
   const sealCanvas = document.createElement("canvas");
-  sealCanvas.width = 512;
-  sealCanvas.height = 512;
+  sealCanvas.width = sealCanvas.height = 1;
   const sealTexture = new THREE.CanvasTexture(sealCanvas);
   sealTexture.anisotropy = 4;
   const sealMaterial = physical({
@@ -1353,7 +1352,11 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     const nextKey = motifKey ? `m:${motifKey}:${rig.data.title || ""}` : `l:${letter}`;
     if (nextKey === sealKey) return;
     sealKey = nextKey;
-    const ctx = sealCanvas.getContext("2d");
+    if (sealCanvas.width !== 512) {
+      sealCanvas.width = 512;
+      sealCanvas.height = 512;
+    }
+    const ctx = sealCanvas.getContext("2d", { willReadFrequently: true });
     const glow = ctx.createRadialGradient(240, 228, 28, 256, 256, 256);
     glow.addColorStop(0, "#d6d6d6");
     glow.addColorStop(0.68, "#b0b0b0");
@@ -1584,12 +1587,19 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     shared.caseWeave = getWeaveTexture().clone();
     shared.caseWeave.repeat.set(10, 14);
   }
-  const caseMaps = getMaterialMaps("buckram");
   const caseMaterial = physical({
     roughness: 0.88, metalness: 0, sheen: 0.28, sheenRoughness: 0.72,
-    map: shared.caseWeave, normalMap: caseMaps.normal, normalScale: new THREE.Vector2(0.45, 0.45),
-    roughnessMap: caseMaps.roughness
+    map: shared.caseWeave, normalScale: new THREE.Vector2(0.45, 0.45)
   });
+  let caseMapsReady = false;
+  function ensureCaseMaps() {
+    if (caseMapsReady) return;
+    caseMapsReady = true;
+    const caseMaps = getMaterialMaps("buckram");
+    caseMaterial.normalMap = caseMaps.normal;
+    caseMaterial.roughnessMap = caseMaps.roughness;
+    caseMaterial.needsUpdate = true;
+  }
   const slipcase = new THREE.Group();
   slipcase.name = "slipcase";
   const casePanels = ["front", "back", "head", "tail", "fore"].map((name) => {
@@ -1599,8 +1609,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     return panel;
   });
   const caseLabelCanvas = document.createElement("canvas");
-  caseLabelCanvas.width = 512;
-  caseLabelCanvas.height = 320;
+  caseLabelCanvas.width = caseLabelCanvas.height = 1;
   const caseLabelTexture = new THREE.CanvasTexture(caseLabelCanvas);
   caseLabelTexture.colorSpace = THREE.SRGBColorSpace;
   caseLabelTexture.anisotropy = 4;
@@ -1615,7 +1624,11 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     const key = `${title}|${author}`;
     if (key === caseLabelKey) return;
     caseLabelKey = key;
-    const ctx = caseLabelCanvas.getContext("2d");
+    if (caseLabelCanvas.width !== 512) {
+      caseLabelCanvas.width = 512;
+      caseLabelCanvas.height = 320;
+    }
+    const ctx = caseLabelCanvas.getContext("2d", { willReadFrequently: true });
     // Warm laid rag paper ground with delicate chain lines & subtle edge shading
     const paperGrad = ctx.createLinearGradient(0, 0, 512, 320);
     paperGrad.addColorStop(0, "#f3ebda");
@@ -2156,15 +2169,15 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     backBottomCorner.position.set(d.width, -d.height * 0.5, 0);
 
     contactShadow.scale.set(d.width * 1.48 * size, (d.depth * bulk + 2 * d.board) * 2.68, 1);
-    shapeBandWraps();
     const wasFastened = band.userData.wanted || clasp.userData.wanted;
     band.userData.wanted = Boolean(structure.band?.show);
+    if (band.userData.wanted) shapeBandWraps();
     bandMaterial.color.set(structure.band?.color || "#1d1813");
     penLoop.position.z = -halfBlock - d.board - 0.0013;
     penLoopMaterial.color.set(structure.penLoop?.color || "#1d1813");
     penTabMaterial.color.set(structure.penLoop?.color || "#1d1813");
-    shapeClasp();
     clasp.userData.wanted = Boolean(structure.clasp?.show);
+    if (clasp.userData.wanted) shapeClasp();
     claspMaterial.color.set((CLASP_METALS.find((metal) => metal.id === structure.clasp?.metal) || CLASP_METALS[0]).color);
     pocket.visible = !onShelf && Boolean(structure.pocket?.show);
     assignLeafSlots();
@@ -2174,9 +2187,12 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     pocketMaterial.color.set(mixHex(endpaperHex, "#3a2a1a", 0.1));
     pocketShadowMaterial.color.set(mixHex(endpaperHex, "#2a1d14", 0.34));
     liningMaterial.color.set(mixHex(endpaperHex, "#3a2a1a", 0.3));
-    shapeCase();
-    caseMaterial.color.set(structure.slipcase?.color || "#3a2a20");
-    if (structure.slipcase?.show) paintCaseLabel();
+    if (structure.slipcase?.show) {
+      ensureCaseMaps();
+      shapeCase();
+      caseMaterial.color.set(structure.slipcase?.color || "#3a2a20");
+      paintCaseLabel();
+    }
     setCase(caseAmount);
     applySeal();
     updateBand(wasFastened ? 0 : 1, { open: frontPivot.rotation.y < -0.001 });
@@ -2488,6 +2504,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     if (state.scale !== wanted) {
       base.resize(...sized(face, wanted));
       foil.resize(...sized(face, wanted));
+      bindPaintedMaps();
       changed.base = true;
       changed.foil = true;
       changed.relief = relief;
@@ -2514,7 +2531,10 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     const signature = endpaperSignature(rig.data);
     if (!force && state.base === signature && state.scale === size) return false;
     if (defer) return true;
-    if (state.scale !== size) targets.endpaper.resize(384 * size, 576 * size);
+    if (state.scale !== size) {
+      targets.endpaper.resize(384 * size, 576 * size);
+      endpaperMaterial.map = targets.endpaper.texture;
+    }
     perf.paint("endpaper", () => paintEndpaper(rig.data, targets.endpaper));
     state.base = signature;
     state.scale = size;
@@ -2585,6 +2605,7 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
 
   /** Stand-ins for every switchable shader feature combination so edits never compile mid-frame. */
   function shaderVariants(shelfLooks = null, library = null) {
+    ensureCaseMaps();
     const group = new THREE.Group();
     const variant = (source, mesh, set) => {
       const saved = source.userData;
@@ -2648,6 +2669,12 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
             variant(part.material, part, solid);
             variant(part.material, part, faded);
           }
+        }
+        if (library.some((volume) => volume.structure.clasp?.show)) {
+          variant(claspUnits[0].plate.material, claspUnits[0].plate, solid);
+        }
+        if (library.some((volume) => volume.structure.band?.show)) {
+          variant(bandFront.material, bandFront, solid);
         }
       }
       for (const sheen of [0, .02]) {
@@ -2858,9 +2885,14 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     norm.needsUpdate = true;
   }
 
+  let lastRibbonKey = "";
   function updateRibbonGeometry(force = false) {
+    if (!ribbon.visible && !secondRibbon.visible) return;
     const angle = lastRibbonAngle === 999 ? 0 : lastRibbonAngle;
+    const key = `${angle.toFixed(4)}|${ribbonRest.toFixed(4)}|${ribbonFall.toFixed(4)}|${body.scale.y.toFixed(4)}|${bulk.toFixed(3)}|${Number(ribbon.visible)}|${Number(secondRibbon.visible)}`;
     if (!force && Math.abs(ribbonRest - lastRibbonRest) < 0.001) return;
+    if (key === lastRibbonKey) return;
+    lastRibbonKey = key;
     lastRibbonRest = ribbonRest;
     if (ribbon.visible) bendRibbon(ribbonGeo1, ribbonBase1, angle, ribbonLength, ribbon.position.y, ribbonRest);
     if (secondRibbon.visible) bendRibbon(ribbonGeo2, ribbonBase2, -angle * 0.78, ribbonLength * 1.08, secondRibbon.position.y, ribbonRest);
@@ -2881,8 +2913,6 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     lastRibbonAngle = angle;
     updateRibbonGeometry(true);
   }
-  // Initialize ribbon in shelf-resting posture immediately so first shelf render has zero wood clipping.
-  updateRibbonGeometry(true);
 
   let glint = 0;
   function setGlint(value) {
@@ -2925,9 +2955,13 @@ export function createBookRig(book, { resolution = 0.75, onAsset = () => {}, laz
     ribbonGeo2.dispose();
     claspStrapGeo.dispose();
     bandWraps[0].geometry.dispose();
+    if (bandWraps[1].geometry !== bandWraps[0].geometry) bandWraps[1].geometry.dispose();
     sealTexture.dispose();
     caseLabelTexture.dispose();
     pocketCardTexture.dispose();
+    sealCanvas.width = sealCanvas.height = 1;
+    caseLabelCanvas.width = caseLabelCanvas.height = 1;
+    pocketCardCanvas.width = pocketCardCanvas.height = 1;
     [...fadeMaterials, hitMaterial, contactShadowMaterial].forEach(releaseMaterial);
     root.removeFromParent();
   }

@@ -15,6 +15,7 @@ import { cutDie } from "../src/textures/die.js";
 import { anchorAt, clipAnchor, locateAnchor, paragraphs, readTrail, saveTrail } from "../src/state/reading.js";
 import { hasMotif } from "../src/textures/motifs.js";
 import { fitDisplayText, lineString, pageChunks, pairColumns, tokenize } from "../src/textures/text.js";
+import { libraryLock } from "../src/state/ownership.js";
 import { debounce, derivePalette, interfacePalette, luminance, mixHex } from "../src/util.js";
 
 test("continuous edits checkpoint the latest draft and leave no late writes after flush or cancel", (t) => {
@@ -696,3 +697,96 @@ for (const preset of PRESETS) {
     assert.deepEqual(reopened.details.endpaper, book.details.endpaper);
   });
 }
+
+test("500ms checkpoint window caps uncommitted loss during 28 continuous edits", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const saved = [];
+  const save = debounce((step) => saved.push(step), 350, 500);
+  for (let i = 1; i <= 28; i += 1) {
+    save(i);
+    t.mock.timers.tick(125);
+  }
+  assert.ok(saved.length >= 6, `expected >= 6 checkpoints, got ${saved.length}`);
+  assert.ok(28 - saved.at(-1) <= 4, `last checkpoint too stale: ${saved.at(-1)}/28`);
+  save.flush();
+  assert.equal(saved.at(-1), 28);
+});
+
+test("store undo/redo refreshes updatedAt, serializes saves and freezes cleanly", async () => {
+  const store = createStore();
+  await store.init();
+  const book = createBook({ title: "Initial Title", author: "Author" });
+  store.add(book);
+  await store.readyToYield();
+
+  const beforeUndo = book.updatedAt || 0;
+  store.update(book.id, (b) => { b.title = "Edited Title"; }, { dirty: ["meta"] });
+  assert.equal(store.get(book.id).title, "Edited Title");
+  const afterEdit = store.get(book.id).updatedAt;
+  assert.ok(afterEdit >= beforeUndo);
+
+  // Wait 2ms so Date.now() can advance and verify restore() bumps updatedAt.
+  await new Promise((r) => setTimeout(r, 2));
+  assert.equal(store.step(book.id, -1), true);
+  assert.equal(store.get(book.id).title, "Initial Title");
+  assert.ok(store.get(book.id).updatedAt >= afterEdit);
+
+  assert.equal(store.step(book.id, 1), true);
+  assert.equal(store.get(book.id).title, "Edited Title");
+  await store.readyToYield();
+  assert.equal(store.saveStatus(book.id), "saved");
+
+  // Freezing drops subsequent mutations without throwing.
+  store.freeze();
+  store.update(book.id, (b) => { b.title = "After Freeze"; }, { dirty: ["meta"] });
+  assert.equal(store.get(book.id).title, "Edited Title");
+  assert.equal(await store.readyToYield(), false);
+});
+
+test("ownership hand-off ignores expired takeover requests to avoid dual lockout", async () => {
+  const channels = [];
+  class FakeChannel {
+    constructor(name) { this.name = name; this.listeners = new Set(); channels.push(this); }
+    addEventListener(type, fn) { if (type === "message") this.listeners.add(fn); }
+    removeEventListener(type, fn) { if (type === "message") this.listeners.delete(fn); }
+    postMessage(data) {
+      for (const peer of channels) {
+        if (peer !== this && peer.name === this.name) peer.listeners.forEach((fn) => fn({ data }));
+      }
+    }
+  }
+  let holder = null;
+  const fakeLocks = {
+    request(_name, opts, cb) {
+      if (opts?.ifAvailable && holder) return Promise.resolve(cb(null));
+      holder = Symbol();
+      const mine = holder;
+      return Promise.resolve(cb({})).finally(() => { if (holder === mine) holder = null; });
+    }
+  };
+  const origChannel = globalThis.BroadcastChannel;
+  const origLocks = Object.getOwnPropertyDescriptor(globalThis.navigator, "locks");
+  globalThis.BroadcastChannel = FakeChannel;
+  Object.defineProperty(globalThis.navigator, "locks", { value: fakeLocks, configurable: true });
+  try {
+    let lost = false;
+    let resolveMayRelease;
+    const tabA = libraryLock({
+      onLost: () => { lost = true; },
+      mayRelease: () => new Promise((r) => { resolveMayRelease = () => r(true); })
+    });
+    assert.equal(await tabA.acquire(), true);
+    assert.equal(tabA.exclusive, true);
+    const sender = new FakeChannel("folio-atelier-library");
+    // Send an already-expired takeover request.
+    sender.postMessage({ request: "req-expired", expires: Date.now() - 50 });
+    resolveMayRelease();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(lost, false, "Tab A must not freeze on an expired takeover request");
+    assert.equal(tabA.exclusive, true, "Tab A must retain exclusivity");
+  } finally {
+    globalThis.BroadcastChannel = origChannel;
+    if (origLocks) Object.defineProperty(globalThis.navigator, "locks", origLocks);
+    else delete globalThis.navigator.locks;
+  }
+});
